@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { margin: 0; padding: 0; background: #fff; color: #222; }
+  .page { width: 210mm; height: 297mm; position: relative; padding: 14mm 14mm 14mm 20mm; page-break-after: always; overflow: hidden; }
+  .red-stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 4.5mm; background: #D31118; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6mm; }
+  .logo-text { color: #D31118; font-weight: 900; font-size: 16pt; }
+  .meta-right { text-align: right; color: #777; font-size: 8.5pt; line-height: 1.4; }
+  .page-title { font-size: 13pt; font-weight: 700; color: #333; margin-top: 4px; }
+  .card { background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; box-shadow: 0 3px 10px rgba(0,0,0,0.06); position: relative; padding: 12px 14px; }
+  .card-red-left { border-left: 4.5px solid #D31118; }
+  .plan-box { height: 145mm; display: flex; justify-content: center; align-items: center; margin-bottom: 7mm; }
+  .plan-box img { max-width: 92%; max-height: 92%; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+  .card-title { color: #888; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .kv-row { display: flex; justify-content: space-between; font-size: 8.8pt; padding: 2.8px 0; color: #333; }
+  .grid-views { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; margin-top: 4mm; }
+  .view-card { border: 1px solid #E5E7EB; border-radius: 10px; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,0.06); height: 108mm; display: flex; flex-direction: column; }
+  .view-header { background: #595959; color: #fff; text-align: center; font-weight: 700; font-size: 9.5pt; padding: 7px; }
+  .view-body { flex: 1; display: flex; justify-content: center; align-items: center; padding: 10px; }
+  .view-body img { max-width: 95%; max-height: 95%; }
+  .full-img-card { height: 225mm; padding: 6px; display: flex; justify-content: center; align-items: center; }
+  .aerial-img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
+  .table-clean { width: 100%; border-collapse: collapse; font-size: 8.5pt; text-align: center; }
+  .table-clean th { color: #333; font-weight: 700; padding-bottom: 4px; }
+  .table-clean td { padding: 2.5px 4px; color: #333; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 3mm 0 5mm 0; font-size: 8.5pt; font-weight: 600; }
+  .leg-item { display: flex; align-items: center; gap: 5px; }
+  .box-c { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+  .waste-table { width: 100%; border-collapse: collapse; text-align: center; font-size: 8.5pt; }
+  .waste-table th, .waste-table td { padding: 5px 4px; }
+  .active-v { border-left: 2px solid #D31118; border-right: 2px solid #D31118; font-weight: 700; color: #D31118; }
+  th.active-v { border-top: 2px solid #D31118; }
+  td.active-v { border-bottom: 2px solid #D31118; }
+  .pill-badge { position: absolute; right: 14px; bottom: 14px; background: #D31118; color: #fff; font-weight: 700; font-size: 8.5pt; padding: 5px 14px; border-radius: 14px; }
+  .notes-lines div { border-bottom: 1px solid #EAEAEA; height: 22px; }
+  .footer { position: absolute; bottom: 8mm; left: 20mm; right: 14mm; display: flex; justify-content: space-between; font-size: 8pt; color: #999; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="meta-right">{{ADRESSE}}<br>{{DATUM}}</div></div>
+  <div class="card plan-box"><img src="img_clean.png"></div>
+  <div class="grid-2">
+    <div class="card card-red-left">
+      <div class="card-title">DACHÜBERSICHT</div>
+      <div class="kv-row"><span>Dachflächen insgesamt:</span><span>{{ANZAHL}}</span></div>
+      <div class="kv-row"><span>Vorherrschende Dachneigung:</span><span>{{NEIGUNG}}°</span></div>
+      <div class="kv-row" style="margin-top:10px;"><span>Fläche (m²) (Netto):</span><span>{{NETTO}}</span></div>
+      <div class="kv-row"><span>Fläche (m²) (11% Verschnitt):</span><span>{{BRUTTO11}}</span></div>
+    </div>
+    <div class="card card-red-left">
+      <div class="card-title">DACHMESSUNGEN</div>
+      <div class="kv-row"><span>Grat:</span><span>{{GRAT}} m</span></div>
+      <div class="kv-row"><span>Traufe:</span><span>{{TRAUFE}} m</span></div>
+      <div class="kv-row"><span>Ortgang:</span><span>{{ORTGANG}} m</span></div>
+      <div class="kv-row"><span>First:</span><span>{{FIRST}} m</span></div>
+      <div class="kv-row"><span>Kehle:</span><span>{{KEHLE}} m</span></div>
+      <div class="kv-row"><span>Dachfenster:</span><span>{{FENSTER_M}} m</span></div>
+      <div class="kv-row"><span>Firstwandanschlussblech:</span><span>{{FIRSTBLECH}} m</span></div>
+      <div class="kv-row"><span>Kamin-Rückblech:</span><span>{{KAMIN_RUECK}} m</span></div>
+    </div>
+  </div>
+</div>
+
+{{LUFTBILD_SEITE}}
+
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="page-title">Dachansichten</div></div>
+  <div class="grid-views">
+    <div class="view-card"><div class="view-header">Südwest</div><div class="view-body"><img src="img_3d_sw.png"></div></div>
+    <div class="view-card"><div class="view-header">Südost</div><div class="view-body"><img src="img_3d_so.png"></div></div>
+    <div class="view-card"><div class="view-header">Nordwest</div><div class="view-body"><img src="img_3d_nw.png"></div></div>
+    <div class="view-card"><div class="view-header">Nordost</div><div class="view-body"><img src="img_3d_no.png"></div></div>
+  </div>
+  <div class="footer"><span>{{ADRESSE}} &nbsp;|&nbsp; {{DATUM}}</span><span>Seite 3</span></div>
+</div>
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="page-title">Dachneigungsdiagramm</div></div>
+  <div style="font-weight:700; font-size:9.5pt; margin-bottom:2mm;">Dachflächen insgesamt: {{ANZAHL}}</div>
+  <div style="height:122mm; display:flex; justify-content:center; align-items:center;"><img src="img_neigung.png" style="max-height:95%; max-width:95%;"></div>
+  <div class="card card-red-left" style="margin-top:4mm;"><div class="card-title">AUFSCHLÜSSELUNG NACH DACHNEIGUNG</div>
+    <table class="table-clean"><tr><th>Dachneigung</th><th>m²</th><th>Prozent</th></tr>{{NEIG_ZEILEN}}</table>
+  </div>
+  <div class="footer"><span>{{ADRESSE}} &nbsp;|&nbsp; {{DATUM}}</span><span>Seite 4</span></div>
+</div>
+
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="page-title">Dachflächendiagramm</div></div>
+  <div style="height:126mm; display:flex; justify-content:center; align-items:center;"><img src="img_flaeche.png" style="max-height:95%; max-width:95%;"></div>
+  <div class="card card-red-left" style="margin-top:4mm;"><div class="card-title">AUFSCHLÜSSELUNG NACH DACHNEIGUNG</div>
+    <table class="table-clean"><tr><th>Dachneigung</th><th>m²</th><th>Prozent</th></tr>{{NEIG_ZEILEN}}</table>
+  </div>
+  <div class="footer"><span>{{ADRESSE}} &nbsp;|&nbsp; {{DATUM}}</span><span>Seite 5</span></div>
+</div>
+
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="page-title">Messungen für Dachschicht 1</div></div>
+  <div style="height:142mm; display:flex; justify-content:center; align-items:center;"><img src="img_kanten.png" style="max-height:95%; max-width:95%;"></div>
+  <div class="legend">
+    <div class="leg-item"><span class="box-c" style="background:#E30613;"></span>First</div>
+    <div class="leg-item"><span class="box-c" style="background:#F39200;"></span>Grat</div>
+    <div class="leg-item"><span class="box-c" style="background:#662483;"></span>Kehle</div>
+    <div class="leg-item"><span class="box-c" style="background:#008D36;"></span>Ortgang</div>
+    <div class="leg-item"><span class="box-c" style="background:#FFDD00;"></span>Traufe</div>
+    <div class="leg-item"><span class="box-c" style="background:#8B5A2B;"></span>Firstwandanschlussblech</div>
+  </div>
+  <div class="card card-red-left">
+    <div class="card-title">LAYER 1 DETAILS</div>
+    <div style="font-size:8.8pt; font-weight:700; margin-bottom:6px;">Dachflächen: {{ANZAHL}} &nbsp;&nbsp;&nbsp;&nbsp; Fläche (m²) ohne Verschnitt: {{NETTO}} &nbsp;&nbsp;&nbsp;&nbsp; Fläche (m²) mit Verschnitt: {{BRUTTO11}}</div>
+    <div style="font-size:8.3pt; color:#444; line-height:1.5;">Traufe: {{TRAUFE}} m &nbsp;&nbsp;&nbsp; Ortgang: {{ORTGANG}} m &nbsp;&nbsp;&nbsp; First: {{FIRST}} m &nbsp;&nbsp;&nbsp; Kehle: {{KEHLE}} m &nbsp;&nbsp;&nbsp; Grat: {{GRAT}} m<br>Firstwandanschlussblech: {{FIRSTBLECH}} m &nbsp;&nbsp;&nbsp; Dachfenster: {{FENSTER_M}} m</div>
+  </div>
+  <div class="footer"><span>{{ADRESSE}} &nbsp;|&nbsp; {{DATUM}}</span><span>Seite 6</span></div>
+</div>
+
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="page-title">Dachübersicht</div></div>
+  <div class="card" style="width:65%; margin:0 auto 4mm auto; padding:5px;"><table class="table-clean"><tr><th>Dachneigung</th><th>m²</th><th>Prozent</th></tr>{{NEIG_ZEILEN}}</table></div>
+  <div class="card" style="padding:5px; margin-bottom:5mm;"><table class="waste-table"><tr><th>Verschnitt</th>{{V_TH}}</tr><tr><td><b>Fläche (m²)</b></td>{{V_TD}}</tr></table></div>
+  <div style="display:grid; grid-template-columns:1.25fr 0.75fr; gap:6mm; align-items:start;">
+    <div style="display:flex; justify-content:center; align-items:center; height:120mm;"><img src="img_clean.png" style="max-width:95%; max-height:95%;"></div>
+    <div class="card" style="padding:8px 10px;">
+      <div class="kv-row"><span>Dachfläche</span><b>{{NETTO}} m²</b></div>
+      <div class="kv-row"><span>Dachflächen</span><b>{{ANZAHL}}</b></div>
+      <div class="kv-row"><span>Dachneigung</span><b>{{NEIGUNG}}°</b></div>
+      <div class="kv-row"><span>Dachfenster</span><b>{{FENSTER_ANZ}}</b></div>
+      <div class="kv-row"><span>Schornsteine</span><b>{{KAMIN_ANZ}}</b></div>
+      <div class="kv-row"><span>First</span><b>{{FIRST}} m</b></div>
+      <div class="kv-row"><span>Grat</span><b>{{GRAT}} m</b></div>
+      <div class="kv-row"><span>Kehle</span><b>{{KEHLE}} m</b></div>
+      <div class="kv-row"><span>Ortgang</span><b>{{ORTGANG}} m</b></div>
+      <div class="kv-row"><span>Traufe</span><b>{{TRAUFE}} m</b></div>
+      <div class="kv-row"><span>Firstwandanschlussblech</span><b>{{FIRSTBLECH}} m</b></div>
+      <div class="kv-row"><span>Kamin-Rückblech</span><b>{{KAMIN_RUECK}} m</b></div>
+      <div class="kv-row"><span>Kamin-Stufenblech</span><b>{{KAMIN_STUFE}} m</b></div>
+      <div class="kv-row"><span>Kamin-Frontblech</span><b>{{KAMIN_FRONT}} m</b></div>
+      <div class="kv-row"><span>Gegenblech</span><b>{{GEGENBLECH}} m</b></div>
+    </div>
+  </div>
+  <div class="footer"><span>{{ADRESSE}} &nbsp;|&nbsp; {{DATUM}}</span><span>Seite 7</span></div>
+</div>
+
+<div class="page">
+  <div class="red-stripe"></div>
+  <div class="header">{{LOGO}}<div class="page-title">Dachhinweise</div></div>
+  <div class="card" style="height:145mm; display:flex; justify-content:center; align-items:center; margin-bottom:8mm;">
+    <img src="img_buchstaben.png" style="max-height:90%; max-width:90%;">
+    <div class="pill-badge">{{BRUTTO11}} m² &nbsp;•&nbsp; {{ANZAHL}} Dachflächen</div>
+  </div>
+  <div class="card card-red-left" style="height:82mm;">
+    <div class="card-title">HINWEISE</div>
+    <div class="notes-lines"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+  </div>
+  <div class="footer"><span>{{ADRESSE}} &nbsp;|&nbsp; {{DATUM}}</span><span>Seite 8</span></div>
+</div>
+
+</body>
+</html>

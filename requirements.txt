@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+stripe
+python-multipart
+numpy
+ezdxf
+shapely
+matplotlib
+requests

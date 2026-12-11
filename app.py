@@ -2,6 +2,7 @@ import os
 import re
 import uuid
 import math
+import base64
 import shutil
 import subprocess
 import requests
@@ -68,9 +69,6 @@ def adresse_suchen_proxy(q: str):
 def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     work_dir = os.path.join("auftraege", auftrag_id)
     os.makedirs(work_dir, exist_ok=True)
-
-    if os.path.exists(LOGO_DATEI):
-        shutil.copy2(LOGO_DATEI, os.path.join(work_dir, LOGO_DATEI))
 
     segmente = list()
     url = "https://" + "solar.googleapis." + "com/v1/buildingInsights:findClosest"
@@ -229,7 +227,12 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
 
     netto = sum(d["flaeche"] for d in dachflaechen)
     hauptneigung = np.average([d["neigung"] for d in dachflaechen], weights=[d["flaeche"] for d in dachflaechen])
-    logo_html = f'<img src="{LOGO_DATEI}" style="height:38px;">' if os.path.exists(LOGO_DATEI) else f'<div class="logo-text">{FIRMENNAME}</div>'
+
+    if os.path.exists(LOGO_DATEI):
+        b64_logo = base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")
+        logo_html = f'<img src="data:image/png;base64,{b64_logo}" style="height:38px;">'
+    else:
+        logo_html = f'<div class="logo-text">{FIRMENNAME}</div>'
 
     with open("vorlage.html", "r", encoding="utf-8") as f:
         html = f.read()
@@ -253,6 +256,12 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     for k, v in ersetzungen.items():
         html = html.replace(k, v)
 
+    for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png"]:
+        p_img = os.path.join(work_dir, img_name)
+        if os.path.exists(p_img):
+            b64 = base64.b64encode(open(p_img, "rb").read()).decode("utf-8")
+            html = html.replace(f'src="{img_name}"', f'src="data:image/png;base64,{b64}"')
+
     html_pfad = os.path.join(work_dir, "bericht.html")
     pdf_pfad = os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf")
     with open(html_pfad, "w", encoding="utf-8") as f:
@@ -260,13 +269,12 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
 
     kandidaten = [
         shutil.which("chromium"), shutil.which("chromium-browser"),
-        shutil.which("msedge"), shutil.which("chrome"),
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+        "/usr/bin/chromium", "/usr/bin/chromium-browser",
+        shutil.which("msedge"), shutil.which("chrome")
     ]
     browser = next((p for p in kandidaten if p and os.path.exists(p)), None)
     if browser:
-        subprocess.run([browser, "--headless", "--no-sandbox", "--disable-gpu", f"--print-to-pdf={os.path.abspath(pdf_pfad)}", "--no-pdf-header-footer", os.path.abspath(html_pfad)], check=True)
+        subprocess.run([browser, "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", f"--print-to-pdf={os.path.abspath(pdf_pfad)}", "--no-pdf-header-footer", os.path.abspath(html_pfad)], check=False)
 
 @app.post("/api/create-checkout")
 def create_checkout(daten: DachAuftrag):
@@ -287,12 +295,19 @@ def create_checkout(daten: DachAuftrag):
 
 @app.get("/download/{auftrag_id}", response_class=HTMLResponse)
 def download_seite(auftrag_id: str):
+    work_dir = os.path.join("auftraege", auftrag_id)
+    hat_pdf = os.path.exists(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))
+    hat_dxf = os.path.exists(os.path.join(work_dir, "Dachmodell_3D.dxf"))
+
+    pdf_btn = f'<p><a href="/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. 8-seitigen Dachbericht (PDF) herunterladen</a></p>' if hat_pdf else '<p style="color:#D31118;">PDF wird noch erzeugt – bitte kurz neu laden (F5) oder HTML-Bericht öffnen.</p><p><a href="/file/' + auftrag_id + '/bericht.html" target="_blank">Bericht im Browser öffnen &amp; drucken</a></p>'
+    dxf_btn = f'<p><a href="/file/{auftrag_id}/Dachmodell_3D.dxf" style="display:inline-block; background:#008D36; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">2. 3D-CAD-Modell (DXF) herunterladen</a></p>' if hat_dxf else '<p style="color:#D31118;">DXF-Datei konnte nicht erstellt werden.</p>'
+
     return f"""
     <html><body style="font-family:Arial; text-align:center; padding:50px; background:#F4F5F7;">
       <div style="background:#fff; max-width:500px; margin:auto; padding:30px; border-radius:8px; border-top:4px solid #D31118; box-shadow:0 2px 10px rgba(0,0,0,0.08);">
         <h2>Ihr Dachbericht ist bereit!</h2>
-        <p><a href="/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. 8-seitigen Dachbericht (PDF) herunterladen</a></p>
-        <p><a href="/file/{auftrag_id}/Dachmodell_3D.dxf" style="display:inline-block; background:#008D36; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">2. 3D-CAD-Modell (DXF) herunterladen</a></p>
+        {pdf_btn}
+        {dxf_btn}
         <p style="margin-top:24px;"><a href="/" style="color:#555; font-size:13px;">&larr; Weiteres Dach berechnen</a></p>
       </div>
     </body></html>

@@ -269,96 +269,131 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     dachflaechen.sort(key=lambda x: x["flaeche"], reverse=True)
     for i, df in enumerate(dachflaechen):
         df["buchstabe"] = chr(65 + i) if i < 26 else f"F{i+1}"
-    dxf_pfad = os.path.join(work_dir, "Dachmodell_3D.dxf")
-    doc = ezdxf.new("R2010")
-    doc.header["$INSUNITS"] = 6
-    msp = doc.modelspace()
-    doc.layers.add("DACH_3D", color=5)
-    for df in dachflaechen:
-        for tri in df["tris_3d"]:
-            msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in tri], dxfattribs={"layer": "DACH_3D"})
-    doc.saveas(dxf_pfad)
+def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
+    work_dir = os.path.join("auftraege", auftrag_id)
+    os.makedirs(work_dir, exist_ok=True)
 
-    kanten_summen = {"Traufe": 0.0, "First": 0.0, "Ortgang": 0.0, "Grat": 0.0, "Kehle": 0.0, "Firstwandanschlussblech": 0.0}
-    kanten_linien = list()
-    k_dict = dict()
-    for df in dachflaechen:
-        pts = df["pts_3d"]
-        zm = float(np.mean(pts[:, 2]))
-        for i in range(len(pts)):
-            p1, p2 = pts[i], pts[(i + 1) % len(pts)]
-            l = float(np.linalg.norm(p2 - p1))
-            if l >= 0.15:
-                k_dict.setdefault(tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))])), list()).append((p1, p2, l, zm))
-    for k, eint in k_dict.items():
-        p1, p2, l, zm = eint[0]
-        typ = ("Traufe" if abs(p2[2]-p1[2]) < 0.25 else "Ortgang") if len(eint) == 1 else ("First" if abs(p2[2]-p1[2]) < 0.25 else ("Grat" if (p1[2]+p2[2])/2.0 >= zm else "Kehle"))
-        kanten_summen[typ] += l
-        kanten_linien.append((p1[:2], p2[:2], typ, l))
+    m_lat = 111132.0
+    m_lon = 111320.0 * math.cos(math.radians(daten.lat))
+    polygone = list()
+    flaechen_wgs84 = list()
 
-    for name, b, f in [("img_clean.png", None, False), ("img_neigung.png", "neigung", False), ("img_flaeche.png", "flaeche", False), ("img_kanten.png", None, True), ("img_buchstaben.png", "buchstabe", False)]:
-        fig, ax = plt.subplots(figsize=(5.5, 5.5), dpi=160)
-        f_map = {"First": "#DC2626", "Grat": "#D97706", "Kehle": "#7C3AED", "Ortgang": "#059669", "Traufe": "#2563EB"}
-        for df in dachflaechen:
-            x, y = df["poly"].exterior.xy
-            ax.fill(x, y, color="#F8FAFC", edgecolor="none")
-            cx, cy = df["zentrum"]
-            if b == "neigung":
-                ax.text(cx, cy, f"{df['neigung']:.0f}°", fontsize=10, fontweight="bold", ha="center", va="center", color="#1E3A5F",
-                        bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#94A3B8", lw=0.9))
-            elif b == "flaeche":
-                ax.text(cx, cy, f"{df['flaeche']:.2f} m²".replace(".", ","), fontsize=9, fontweight="bold", ha="center", va="center", color="#1E3A5F",
-                        bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#94A3B8", lw=0.9))
-            elif b == "buchstabe":
-                ax.text(cx, cy, df["buchstabe"], fontsize=11, fontweight="bold", ha="center", va="center", color="white",
-                        bbox=dict(boxstyle="circle,pad=0.25", fc="#1E3A5F", ec="white", lw=1.2))
-        for p1, p2, typ, l in kanten_linien:
-            ax.plot([p1[0], p2[0]], [p1[1], p2[1]], color=f_map.get(typ, "#1E293B") if f else "#1E293B", linewidth=2.4 if f else 1.3)
-            if f and l > 1.2:
-                ax.text((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, f"{l:.2f} m".replace(".", ","),
-                        fontsize=7, fontweight="bold", ha="center", va="center", color="#0F172A",
-                        bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#94A3B8", lw=0.6))
-        ax.annotate("N\n▲", xy=(0.06, 0.93), xycoords="axes fraction", ha="center", va="center",
-                    fontsize=8.5, fontweight="bold", color="#1E3A5F", bbox=dict(boxstyle="circle,pad=0.3", fc="white", ec="#1E3A5F", lw=1.1))
-        ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.15)
-        fig.savefig(os.path.join(work_dir, name), transparent=True)
-        plt.close(fig)
-        gc.collect()
+    for fl in daten.flaechen:
+        pts_m = [((pt[1] - daten.lon) * m_lon, (pt[0] - daten.lat) * m_lat) for pt in fl]
+        p = Polygon(pts_m).buffer(0)
+        if not p.is_empty and p.area > 0.5:
+            polygone.append(p)
+            flaechen_wgs84.append((float(np.mean([pt[0] for pt in fl])), float(np.mean([pt[1] for pt in fl]))))
 
-    fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=160)
-    for df in dachflaechen:
-        x, y = df["poly"].exterior.xy
-        ax.fill(x, y, color="#F1F5F9", edgecolor="#334155", linewidth=1.4)
-    for mp in alle_solarmodule:
-        ax.add_patch(MplPolygon(list(mp.exterior.coords), closed=True, facecolor="#1E3A5F", edgecolor="#93C5FD", linewidth=0.75))
-    ax.annotate("N\n▲", xy=(0.06, 0.92), xycoords="axes fraction", ha="center", va="center",
-                fontsize=8.5, fontweight="bold", color="#1E3A5F", bbox=dict(boxstyle="circle,pad=0.3", fc="white", ec="#1E3A5F", lw=1.1))
-    ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
-    fig.savefig(os.path.join(work_dir, "img_solar.png"), transparent=True)
-    plt.close(fig)
-    gc.collect()
+    alle_eckpunkte = [pt for p in polygone for pt in list(p.exterior.coords)[:-1]]
+    for idx, p in enumerate(polygone):
+        coords = list(p.exterior.coords)[:-1]
+        neu = list()
+        for i in range(len(coords)):
+            p1, p2 = coords[i], coords[(i + 1) % len(coords)]
+            neu.append(p1)
+            seg_vec = np.array([p2[0] - p1[0], p2[1] - p1[1]])
+            seg_len = np.linalg.norm(seg_vec)
+            if seg_len > 0.1:
+                for ep in alle_eckpunkte:
+                    if math.hypot(ep[0]-p1[0], ep[1]-p1[1]) > 0.05 and math.hypot(ep[0]-p2[0], ep[1]-p2[1]) > 0.05:
+                        t = np.dot(np.array([ep[0]-p1[0], ep[1]-p1[1]]), seg_vec) / (seg_len**2)
+                        if 0.0 < t < 1.0:
+                            proj = (p1[0] + t * seg_vec[0], p1[1] + t * seg_vec[1])
+                            if math.hypot(ep[0]-proj[0], ep[1]-proj[1]) < 0.15:
+                                neu.append(ep)
+        if len(neu) > len(coords):
+            polygone[idx] = Polygon(neu).buffer(0)
 
-    dach_faces = [df["pts_3d"] for df in dachflaechen]
-    ap = np.vstack(dach_faces)
-    x_min, x_max = float(ap[:, 0].min()), float(ap[:, 0].max())
-    y_min, y_max = float(ap[:, 1].min()), float(ap[:, 1].max())
-    z_min, z_max = float(ap[:, 2].min()), float(ap[:, 2].max())
-    span = [max(x_max - x_min, 1.0), max(y_max - y_min, 1.0), max(z_max - z_min, 1.2)]
-    ls = LightSource(azdeg=315, altdeg=45)
-    boden = [np.array([[x_min-1.2, y_min-1.2, -0.05], [x_max+1.2, y_min-1.2, -0.05], [x_max+1.2, y_max+1.2, -0.05], [x_min-1.2, y_max+1.2, -0.05]])]
+    kanten_zaehler = dict()
+    for p in polygone:
+        c = list(p.exterior.coords)[:-1]
+        for i in range(len(c)):
+            a, b = c[i], c[(i + 1) % len(c)]
+            key = tuple(sorted([(round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1))]))
+            kanten_zaehler[key] = kanten_zaehler.get(key, 0) + 1
 
-    for datei, azim in [("img_3d_sw.png", 225), ("img_3d_so.png", 315), ("img_3d_nw.png", 135), ("img_3d_no.png", 45)]:
-        fig = plt.figure(figsize=(4.0, 3.2), dpi=160)
-        ax = fig.add_subplot(111, projection="3d")
-        ax.set_xlim(x_min-1.0, x_max+1.0); ax.set_ylim(y_min-1.0, y_max+1.0); ax.set_zlim(-0.1, z_max+0.4)
-        ax.add_collection3d(Poly3DCollection(boden, facecolor="#F1F5F9", edgecolor="#CBD5E1", linewidth=0.5, alpha=0.7), autolim=False)
-        poly_col = Poly3DCollection(dach_faces, facecolors=["#94A3B8"] * len(dach_faces), edgecolors="#1E3A5F", linewidths=1.0, shade=True, lightsource=ls)
-        ax.add_collection3d(poly_col, autolim=False)
-        ax.set_box_aspect(span)
-        ax.view_init(elev=26, azim=azim); ax.axis("off"); plt.tight_layout(pad=0)
-        fig.savefig(os.path.join(work_dir, datei), transparent=True)
-        plt.close(fig)
-        gc.collect()
+    ebenen = list()
+    alle_solarmodule = list()
+    gesamt_ertrag_kwh = 0.0
+
+    for poly, (c_lat, c_lon) in zip(polygone, flaechen_wgs84):
+        pitch, az, strahlung, gefunden = hole_sonnendach_daten(c_lat, c_lon)
+        coords = list(poly.exterior.coords)[:-1]
+        c_xy = np.array([poly.centroid.x, poly.centroid.y])
+
+        best_trauf_len = -1.0
+        p_trauf_start = np.array(coords[0])
+        n_anstieg = np.array([0.0, 1.0])
+
+        for i in range(len(coords)):
+            a, b = coords[i], coords[(i + 1) % len(coords)]
+            key = tuple(sorted([(round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1))]))
+            if kanten_zaehler.get(key, 0) == 1:
+                l = math.hypot(b[0] - a[0], b[1] - a[1])
+                if l > best_trauf_len:
+                    best_trauf_len = l
+                    p_trauf_start = np.array(a)
+                    n_cand = np.array([-(b[1] - a[1]) / l, (b[0] - a[0]) / l])
+                    if np.dot(c_xy - p_trauf_start, n_cand) < 0:
+                        n_cand = -n_cand
+                    n_anstieg = n_cand
+
+        tan_p = math.tan(math.radians(min(max(pitch, 5.0), 75.0)))
+        ebenen.append({
+            "poly": poly, "pitch": pitch, "coords": coords,
+            "p0": p_trauf_start, "n_anstieg": n_anstieg, "tan_p": tan_p
+        })
+
+        mods = platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, n_anstieg)
+        alle_solarmodule.extend(mods)
+        kwp_flaeche = len(mods) * 0.440
+        spez_ertrag = min(max(strahlung * 0.82, 820.0), 1180.0)
+        gesamt_ertrag_kwh += kwp_flaeche * spez_ertrag
+
+    punkt_z_werte = dict()
+    for eb in ebenen:
+        for vx, vy in eb["coords"]:
+            dist_traufe = max(0.0, float(np.dot(np.array([vx, vy]) - eb["p0"], eb["n_anstieg"])))
+            z_ebene = dist_traufe * eb["tan_p"]
+            punkt_z_werte.setdefault((round(vx, 1), round(vy, 1)), list()).append(z_ebene)
+
+    verschweisst = dict()
+    for k, z_list in punkt_z_werte.items():
+        if min(z_list) < 0.15:
+            verschweisst[k] = 0.0
+        else:
+            verschweisst[k] = float(np.mean(z_list))
+
+    dachflaechen = list()
+    for eb in ebenen:
+        poly, pitch, coords = eb["poly"], eb["pitch"], eb["coords"]
+        pts_3d_arr = np.array([[vx, vy, verschweisst[(round(vx, 1), round(vy, 1))]] for vx, vy in coords], dtype=float)
+        wahre_fl = poly.area / max(math.cos(math.radians(pitch)), 0.2)
+
+        tris = list()
+        _, _, vh = np.linalg.svd(pts_3d_arr - pts_3d_arr.mean(axis=0))
+        norm = vh[2] if vh[2][2] >= 0 else -vh[2]
+        p0 = pts_3d_arr.mean(axis=0)
+        for t in triangulate(poly):
+            if poly.contains(t.representative_point()):
+                t_pts = list()
+                for tx, ty in list(t.exterior.coords)[:-1]:
+                    dists = [math.hypot(tx - p[0], ty - p[1]) for p in pts_3d_arr]
+                    min_i = int(np.argmin(dists))
+                    tz = pts_3d_arr[min_i, 2] if dists[min_i] < 0.08 else p0[2] - (norm[0]*(tx - p0[0]) + norm[1]*(ty - p0[1])) / max(norm[2], 0.2)
+                    t_pts.append([tx, ty, tz])
+                tris.append(np.array(t_pts, dtype=float))
+
+        dachflaechen.append({
+            "poly": poly, "pts_3d": pts_3d_arr, "tris_3d": tris,
+            "flaeche": wahre_fl, "neigung": pitch,
+            "zentrum": (poly.representative_point().x, poly.representative_point().y)
+        })
+
+    dachflaechen.sort(key=lambda x: x["flaeche"], reverse=True)
+    for i, df in enumerate(dachflaechen):
+        df["buchstabe"] = chr(65 + i) if i < 26 else f"F{i+1}"
     def fmt(val, dec=2):
         return f"{val:.{dec}f}".replace(".", ",")
 

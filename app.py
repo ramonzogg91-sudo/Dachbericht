@@ -199,7 +199,6 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
                             neu.append(ep)
         if len(neu) > len(coords):
             polygone[idx] = Polygon(neu).buffer(0)
-
     kanten_zaehler = dict()
     for p in polygone:
         c = list(p.exterior.coords)[:-1]
@@ -268,7 +267,7 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
             msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in tri], dxfattribs={"layer": "DACH_3D"})
     doc.saveas(os.path.join(work_dir, "Dachmodell_3D.dxf"))
 
-    kanten_summen = {"Traufe": 0.0, "First": 0.0, "Ortgang": 0.0, "Grat": 0.0, "Kehle": 0.0}
+    kanten_summen = {"Traufe": 0.0, "First": 0.0, "Ortgang": 0.0, "Grat": 0.0, "Kehle": 0.0, "Firstwandanschlussblech": 0.0}
     kanten_linien, k_dict = list(), dict()
     for df in dachflaechen:
         pts, zm = df["pts_3d"], float(np.mean(df["pts_3d"][:, 2]))
@@ -327,10 +326,10 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     def fmt(val, dec=2): return f"{val:.{dec}f}".replace(".", ",")
     netto = sum(d["flaeche"] for d in dachflaechen)
     hauptneigung = np.average([d["neigung"] for d in dachflaechen], weights=[d["flaeche"] for d in dachflaechen])
-    logo_html = f'\x3cimg src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:42px;"\x3e' if os.path.exists(LOGO_DATEI) else f'\x3cdiv style="font-weight:900;font-size:15pt;color:#1E3A5F;"\x3e{FIRMENNAME}\x3c/div\x3e'
-    luftbild_box = f'\x3cimg src="data:image/jpeg;base64,{luftbild_b64}" style="width:100%; max-height:195px; object-fit:cover; border-radius:4px;"\x3e' if luftbild_b64 else ''
-    html = open("vorlage.html", "r", encoding="utf-8").read() if os.path.exists("vorlage.html") else "\x3chtml\x3e\x3cbody\x3e{{SOLAR_SEITE}}\x3c/body\x3e\x3c/html\x3e"
-    neig_zeilen = "".join([f"\x3ctr\x3e\x3ctd\x3e\x3cb\x3e{fmt(d['neigung'], 1)}°\x3c/b\x3e\x3c/td\x3e\x3ctd\x3e\x3cb\x3e{fmt(d['flaeche'])}\x3c/b\x3e\x3c/td\x3e\x3ctd\x3e\x3cb\x3e{round((d['flaeche']/netto)*100)}%\x3c/b\x3e\x3c/td\x3e\x3c/tr\x3e" for d in dachflaechen])
+    logo_html = f'<img src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:42px;">' if os.path.exists(LOGO_DATEI) else f'<div style="font-weight:900;font-size:15pt;color:#1E3A5F;">{FIRMENNAME}</div>'
+    luftbild_box = f'<img src="data:image/jpeg;base64,{luftbild_b64}" style="width:100%; max-height:195px; object-fit:cover; border-radius:4px;">' if luftbild_b64 else ''
+    html = open("vorlage.html", "r", encoding="utf-8").read() if os.path.exists("vorlage.html") else "<html><body>{{SOLAR_SEITE}}</body></html>"
+    neig_zeilen = "".join([f"<tr><td><b>{fmt(d['neigung'], 1)}°</b></td><td><b>{fmt(d['flaeche'])}</b></td><td><b>{round((d['flaeche']/netto)*100)}%</b></td></tr>" for d in dachflaechen])
     stufen = [0, 6, 9, 11, 13, 16, 21]
     anz_mod = len(alle_solarmodule)
     brutto_k = round((kwp_gesamt * 2150.0) / 100.0) * 100.0 if anz_mod > 0 else 0.0
@@ -340,28 +339,28 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     amort = (netto_k / ersp) if ersp > 0 else 0.0
 
     solar_seite = (
-        '\x3cdiv class="page"\x3e\x3cdiv class="accent-bar"\x3e\x3c/div\x3e\x3cdiv\x3e'
-        '\x3cdiv class="header"\x3e\x3cdiv\x3e\x3cdiv class="doc-kicker"\x3eSolartechnik\x3c/div\x3e'
-        '\x3cdiv class="page-title"\x3ePhotovoltaik-Analyse\x3c/div\x3e'
-        f'\x3cdiv style="font-size:9pt;color:#475569;"\x3e\x3cstrong\x3eObjekt:\x3c/strong\x3e {daten.adresse}\x3c/div\x3e\x3c/div\x3e'
-        f'\x3cdiv class="plan-meta"\x3e440 Wp\x3cbr\x3e{datetime.now().strftime("%d.%m.%Y")}\x3c/div\x3e\x3c/div\x3e'
-        '\x3cdiv class="cad-frame" style="padding:12px;"\x3e\x3cimg src="img_solar.png" style="max-height:285px;max-width:95%;"\x3e\x3c/div\x3e'
-        '\x3cdiv class="grid-2" style="margin-top:12px;"\x3e'
-        '\x3cdiv class="card"\x3e\x3cdiv class="card-title"\x3e\x3cspan\x3eKennzahlen\x3c/span\x3e\x3cspan\x3esonnendach.ch\x3c/span\x3e\x3c/div\x3e'
-        f'\x3ctable class="data-table"\x3e\x3ctr\x3e\x3ctd\x3eModule:\x3c/td\x3e\x3ctd class="val"\x3e{anz_mod} Stk.\x3c/td\x3e\x3c/tr\x3e'
-        f'\x3ctr\x3e\x3ctd\x3eLeistung:\x3c/td\x3e\x3ctd class="val"\x3e{fmt(kwp_gesamt)} kWp\x3c/td\x3e\x3c/tr\x3e'
-        f'\x3ctr\x3e\x3ctd\x3eJahresertrag:\x3c/td\x3e\x3ctd class="val"\x3e{int(round(gesamt_ertrag_kwh)):,} kWh\x3c/td\x3e\x3c/tr\x3e\x3c/table\x3e\x3c/div\x3e'
-        '\x3cdiv class="card"\x3e\x3cdiv class="card-title"\x3e\x3cspan\x3eWirtschaftlichkeit\x3c/span\x3e\x3cspan\x3eCHF\x3c/span\x3e\x3c/div\x3e'
-        f'\x3ctable class="data-table"\x3e\x3ctr\x3e\x3ctd\x3eBrutto inkl. Montage:\x3c/td\x3e\x3ctd class="val"\x3eCHF {int(brutto_k):,}.–\x3c/td\x3e\x3c/tr\x3e'
-        f'\x3ctr\x3e\x3ctd\x3eAbzgl. Pronovo EIV:\x3c/td\x3e\x3ctd class="val"\x3e- CHF {int(foerd):,}.–\x3c/td\x3e\x3c/tr\x3e'
-        f'\x3ctr\x3e\x3ctd\x3e\x3cb\x3eNetto-Investition:\x3c/b\x3e\x3c/td\x3e\x3ctd class="val"\x3e\x3cb\x3eCHF {int(netto_k):,}.–\x3c/b\x3e\x3c/td\x3e\x3c/tr\x3e'
-        f'\x3ctr\x3e\x3ctd\x3eAmortisation:\x3c/td\x3e\x3ctd class="val"\x3eØ {fmt(amort, 1)} J.\x3c/td\x3e\x3c/tr\x3e\x3c/table\x3e\x3c/div\x3e\x3c/div\x3e\x3c/div\x3e'
-        f'\x3cdiv class="footer"\x3e\x3cspan\x3eKOLLER HOLZBAU GMBH &bull; {daten.adresse}\x3c/span\x3e\x3cspan\x3e06 / 06\x3c/span\x3e\x3c/div\x3e\x3c/div\x3e'
+        '<div class="page"><div class="accent-bar"></div><div>'
+        '<div class="header"><div><div class="doc-kicker">Solartechnik</div>'
+        '<div class="page-title">Photovoltaik-Analyse</div>'
+        f'<div style="font-size:9pt;color:#475569;"><strong>Objekt:</strong> {daten.adresse}</div></div>'
+        f'<div class="plan-meta">440 Wp<br>{datetime.now().strftime("%d.%m.%Y")}</div></div>'
+        '<div class="cad-frame" style="padding:12px;"><img src="img_solar.png" style="max-height:285px;max-width:95%;"></div>'
+        '<div class="grid-2" style="margin-top:12px;">'
+        '<div class="card"><div class="card-title"><span>Kennzahlen</span><span>sonnendach.ch</span></div>'
+        f'<table class="data-table"><tr><td>Module:</td><td class="val">{anz_mod} Stk.</td></tr>'
+        f'<tr><td>Leistung:</td><td class="val">{fmt(kwp_gesamt)} kWp</td></tr>'
+        f'<tr><td>Jahresertrag:</td><td class="val">{int(round(gesamt_ertrag_kwh)):,} kWh</td></tr></table></div>'
+        '<div class="card"><div class="card-title"><span>Wirtschaftlichkeit</span><span>CHF</span></div>'
+        f'<table class="data-table"><tr><td>Brutto inkl. Montage:</td><td class="val">CHF {int(brutto_k):,}.–</td></tr>'
+        f'<tr><td>Abzgl. Pronovo EIV:</td><td class="val">- CHF {int(foerd):,}.–</td></tr>'
+        f'<tr><td><b>Netto-Investition:</b></td><td class="val"><b>CHF {int(netto_k):,}.–</b></td></tr>'
+        f'<tr><td>Amortisation:</td><td class="val">Ø {fmt(amort, 1)} J.</td></tr></table></div></div></div>'
+        f'<div class="footer"><span>KOLLER HOLZBAU GMBH &bull; {daten.adresse}</span><span>06 / 06</span></div></div>'
     ).replace(",", "'")
 
-    for k, v in {"{{LOGO}}": logo_html, "{{ADRESSE}}": daten.adresse, "{{DATUM}}": datetime.now().strftime("%d.%m.%Y"), "{{ANZAHL}}": str(len(dachflaechen)), "{{NEIGUNG}}": fmt(hauptneigung, 1), "{{NETTO}}": fmt(netto), "{{BRUTTO11}}": fmt(netto*1.11), "{{GRAT}}": fmt(kanten_summen["Grat"]), "{{TRAUFE}}": fmt(kanten_summen["Traufe"]), "{{ORTGANG}}": fmt(kanten_summen["Ortgang"]), "{{FIRST}}": fmt(kanten_summen["First"]), "{{KEHLE}}": fmt(kanten_summen["Kehle"]), "{{FIRSTBLECH}}": "0,00", "{{FENSTER_ANZ}}": "0", "{{FENSTER_M}}": "0,00", "{{KAMIN_ANZ}}": str(len(erkannte_hindernisse)), "{{KAMIN_RUECK}}": "0,00", "{{KAMIN_STUFE}}": "0,00", "{{KAMIN_FRONT}}": "0,00", "{{GEGENBLECH}}": "0,00", "{{NEIG_ZEILEN}}": neig_zeilen, "{{V_TH}}": "".join([f"\x3cth\x3e{v}%\x3c/th\x3e" for v in stufen]), "{{V_TD}}": "".join([f"\x3ctd\x3e{fmt(netto*(1+v/100))}\x3c/td\x3e" for v in stufen]), "{{LUFTBILD_BOX}}": luftbild_box, "{{SOLAR_SEITE}}": solar_seite}.items():
+    for k, v in {"{{LOGO}}": logo_html, "{{ADRESSE}}": daten.adresse, "{{DATUM}}": datetime.now().strftime("%d.%m.%Y"), "{{ANZAHL}}": str(len(dachflaechen)), "{{NEIGUNG}}": fmt(hauptneigung, 1), "{{NETTO}}": fmt(netto), "{{BRUTTO11}}": fmt(netto*1.11), "{{GRAT}}": fmt(kanten_summen["Grat"]), "{{TRAUFE}}": fmt(kanten_summen["Traufe"]), "{{ORTGANG}}": fmt(kanten_summen["Ortgang"]), "{{FIRST}}": fmt(kanten_summen["First"]), "{{KEHLE}}": fmt(kanten_summen["Kehle"]), "{{FIRSTBLECH}}": "0,00", "{{FENSTER_ANZ}}": "0", "{{FENSTER_M}}": "0,00", "{{KAMIN_ANZ}}": str(len(erkannte_hindernisse)), "{{KAMIN_RUECK}}": "0,00", "{{KAMIN_STUFE}}": "0,00", "{{KAMIN_FRONT}}": "0,00", "{{GEGENBLECH}}": "0,00", "{{NEIG_ZEILEN}}": neig_zeilen, "{{V_TH}}": "".join([f"<th>{v}%</th>" for v in stufen]), "{{V_TD}}": "".join([f"<td>{fmt(netto*(1+v/100))}</td>" for v in stufen]), "{{LUFTBILD_BOX}}": luftbild_box, "{{SOLAR_SEITE}}": solar_seite}.items():
         html = html.replace(k, v)
-    html = re.sub(r'\x3cdiv class="page-title"\x3e([^\x3c]+)\x3c/div\x3e', rf'\x3cdiv class="page-title"\x3e\1\x3c/div\x3e\x3cdiv style="font-size:9pt;color:#475569;"\x3e\x3cstrong\x3eObjekt:\x3c/strong\x3e {daten.adresse}\x3c/div\x3e', html)
+    html = re.sub(r'<div class="page-title">([^<]+)</div>', rf'<div class="page-title">\1</div><div style="font-size:9pt;color:#475569;"><strong>Objekt:</strong> {daten.adresse}</div>', html)
     for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
         p_img = os.path.join(work_dir, img_name)
         if os.path.exists(p_img):
@@ -380,12 +379,12 @@ def download_seite(auftrag_id: str):
     pdf_u = f"/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf"
     dxf_u = f"/file/{auftrag_id}/Dachmodell_3D.dxf"
     return (
-        "\x3chtml\x3e\x3cbody style='font-family:Segoe UI,Arial;text-align:center;padding:50px;background:#0F172A;color:#fff;'\x3e"
-        "\x3cdiv style='background:#fff;color:#1E293B;max-width:520px;margin:auto;padding:34px;border-radius:8px;border-top:5px solid #1E3A5F;'\x3e"
-        "\x3ch2 style='color:#1E3A5F;'\x3eIhr Architektur-Dachbericht ist bereit\x3c/h2\x3e"
-        f"\x3cp style='margin:18px 0;'\x3e\x3ca href='{pdf_u}' target='_blank' style='display:inline-block;background:#1E3A5F;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'\x3e1. Architektur-Dachbericht (PDF) herunterladen\x3c/a\x3e\x3c/p\x3e"
-        f"\x3cp style='margin:18px 0;'\x3e\x3ca href='{dxf_u}' style='display:inline-block;background:#475569;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'\x3e2. 3D-CAD-Modell (DXF) herunterladen\x3c/a\x3e\x3c/p\x3e"
-        "\x3cp\x3e\x3ca href='/' style='color:#475569;'\x3eZurück\x3c/a\x3e\x3c/p\x3e\x3c/div\x3e\x3c/body\x3e\x3c/html\x3e"
+        "<html><body style='font-family:Segoe UI,Arial;text-align:center;padding:50px;background:#0F172A;color:#fff;'>"
+        "<div style='background:#fff;color:#1E293B;max-width:520px;margin:auto;padding:34px;border-radius:8px;border-top:5px solid #1E3A5F;'>"
+        "<h2 style='color:#1E3A5F;'>Ihr Architektur-Dachbericht ist bereit</h2>"
+        f"<p style='margin:18px 0;'><a href='{pdf_u}' target='_blank' style='display:inline-block;background:#1E3A5F;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>1. Architektur-Dachbericht (PDF) herunterladen</a></p>"
+        f"<p style='margin:18px 0;'><a href='{dxf_u}' style='display:inline-block;background:#475569;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>2. 3D-CAD-Modell (DXF) herunterladen</a></p>"
+        "<p><a href='/' style='color:#475569;'>Zurück</a></p></div></body></html>"
     )
 
 @app.get("/file/{auftrag_id}/{dateiname}")
@@ -403,7 +402,7 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
 
     gemeinde = "Wartau"
     if adresse:
-        teile = [t.strip() for t in re.sub(r'\x3c[^\x3e]+\x3e', '', adresse).split(",") if t.strip()]
+        teile = [t.strip() for t in re.sub(r'<[^>]+>', '', adresse).split(",") if t.strip()]
         if teile:
             gemeinde = teile[-1]
 
@@ -442,7 +441,6 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
         "land": land, "kanton": kanton, "gemeinde": gemeinde, "bauzone": "Wohnzone W2",
         "grenzabstand_klein": 4.0, "grenzabstand_gross": 8.0, "ausnuetzung": 0.50
     }
-
 @app.post("/api/vorprojekt")
 async def erstelle_vorprojekt(request: Request):
     try:
@@ -519,29 +517,29 @@ async def erstelle_vorprojekt(request: Request):
             vb64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
             varianten_html += (
-                '\x3cdiv style="border:1px solid #CBD5E1;border-radius:6px;padding:10px;margin-bottom:10px;display:flex;gap:14px;align-items:center;background:#F8FAFC;"\x3e'
-                f'\x3cimg src="data:image/png;base64,{vb64}" style="width:185px;height:135px;object-fit:contain;background:#fff;border:1px solid #E2E8F0;border-radius:4px;"\x3e'
-                f'\x3cdiv\x3e\x3cdiv style="font-weight:800;color:#1E3A5F;font-size:11pt;"\x3e{titel}\x3c/div\x3e'
-                f'\x3cdiv style="font-size:8.5pt;color:#475569;margin:3px 0 6px 0;"\x3e{beschr}\x3c/div\x3e'
-                f'\x3cdiv style="font-size:8.8pt;"\x3e\x3cb\x3eGrundfläche:\x3c/b\x3e {gp.area:.1f} m² &bull; \x3cb\x3eGeschosse:\x3c/b\x3e {gesch} &bull; \x3cb\x3eBGF:\x3c/b\x3e {bgf:.0f} m² (AZ {bgf/parz_fl:.2f})\x3cbr\x3e'
-                f'\x3cb\x3eRichtpreis Holzbau:\x3c/b\x3e \x3cspan style="color:#1E3A5F;font-weight:800;"\x3eca. CHF {int(kosten):,}.–\x3c/span\x3e\x3c/div\x3e\x3c/div\x3e\x3c/div\x3e'
+                '<div style="border:1px solid #CBD5E1;border-radius:6px;padding:10px;margin-bottom:10px;display:flex;gap:14px;align-items:center;background:#F8FAFC;">'
+                f'<img src="data:image/png;base64,{vb64}" style="width:185px;height:135px;object-fit:contain;background:#fff;border:1px solid #E2E8F0;border-radius:4px;">'
+                f'<div><div style="font-weight:800;color:#1E3A5F;font-size:11pt;">{titel}</div>'
+                f'<div style="font-size:8.5pt;color:#475569;margin:3px 0 6px 0;">{beschr}</div>'
+                f'<div style="font-size:8.8pt;"><b>Grundfläche:</b> {gp.area:.1f} m² &bull; <b>Geschosse:</b> {gesch} &bull; <b>BGF:</b> {bgf:.0f} m² (AZ {bgf/parz_fl:.2f})<br>'
+                f'<b>Richtpreis Holzbau:</b> <span style="color:#1E3A5F;font-weight:800;">ca. CHF {int(kosten):,}.–</span></div></div></div>'
             ).replace(",", "'")
 
         doc.saveas(os.path.join(work_dir, "Vorprojekt_3D.dxf"))
         luft_b64, _, _ = hole_swisstopo_luftbild_daten(lat, lon, 26.0)
-        luft_tag = f'\x3cimg src="data:image/jpeg;base64,{luft_b64}" style="width:100%;max-height:175px;object-fit:cover;border-radius:4px;"\x3e' if luft_b64 else ""
+        luft_tag = f'<img src="data:image/jpeg;base64,{luft_b64}" style="width:100%;max-height:175px;object-fit:cover;border-radius:4px;">' if luft_b64 else ""
 
         vp_html = (
-            '\x3c!DOCTYPE html\x3e\x3chtml\x3e\x3chead\x3e\x3cmeta charset="UTF-8"\x3e\x3cstyle\x3e'
+            '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
             '@page{size:A4;margin:0}body{font-family:Arial,sans-serif;margin:0;color:#1E293B;font-size:9.5pt}'
             '.page{width:210mm;height:297mm;padding:14mm 15mm 14mm 18mm;position:relative;box-sizing:border-box}'
-            '.bar{position:absolute;top:0;left:0;width:6mm;height:100%;background:#1E3A5F}\x3c/style\x3e\x3c/head\x3e\x3cbody\x3e'
-            '\x3cdiv class="page"\x3e\x3cdiv class="bar"\x3e\x3c/div\x3e'
-            '\x3cdiv style="border-bottom:2px solid #1E3A5F;padding-bottom:8px;margin-bottom:12px;"\x3e'
-            '\x3cb\x3eKOLLER HOLZBAU GMBH &bull; VORPROJEKT &amp; PARZELLENSTUDIE\x3c/b\x3e'
-            '\x3cdiv style="font-size:15pt;font-weight:800;color:#1E3A5F;"\x3eMachbarkeitsstudie &amp; 3D-Varianten\x3c/div\x3e'
-            f'\x3cdiv\x3eObjekt: {adresse} &bull; Parzellenfläche: ca. {round(parz_fl)} m² &bull; Datum: {datetime.now().strftime("%d.%m.%Y")}\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv style="margin-bottom:12px;"\x3e{luft_tag}\x3c/div\x3e{varianten_html}\x3c/div\x3e\x3c/body\x3e\x3c/html\x3e'
+            '.bar{position:absolute;top:0;left:0;width:6mm;height:100%;background:#1E3A5F}</style></head><body>'
+            '<div class="page"><div class="bar"></div>'
+            '<div style="border-bottom:2px solid #1E3A5F;padding-bottom:8px;margin-bottom:12px;">'
+            '<b>KOLLER HOLZBAU GMBH &bull; VORPROJEKT &amp; PARZELLENSTUDIE</b>'
+            '<div style="font-size:15pt;font-weight:800;color:#1E3A5F;">Machbarkeitsstudie &amp; 3D-Varianten</div>'
+            f'<div>Objekt: {adresse} &bull; Parzellenfläche: ca. {round(parz_fl)} m² &bull; Datum: {datetime.now().strftime("%d.%m.%Y")}</div></div>'
+            f'<div style="margin-bottom:12px;">{luft_tag}</div>{varianten_html}</div></body></html>'
         )
         WeasyHTML(string=vp_html).write_pdf(os.path.join(work_dir, "KollerHolzbau_Vorprojekt.pdf"))
         return {"checkout_url": f"{DOMAIN_URL}/download-vp/{auftrag_id}"}
@@ -553,19 +551,10 @@ def download_vp_seite(auftrag_id: str):
     pdf_u = f"/file/{auftrag_id}/KollerHolzbau_Vorprojekt.pdf"
     dxf_u = f"/file/{auftrag_id}/Vorprojekt_3D.dxf"
     return (
-        "\x3chtml\x3e\x3cbody style='font-family:Segoe UI,Arial;text-align:center;padding:50px;background:#0F172A;color:#fff;'\x3e"
-"\x3cdiv style='background:#fff;color:#1E293B;max-width:520px;margin:auto;padding:34px;border-radius:8px;border-top:5px solid #1E3A5F;box-shadow:0 10px 30px rgba(0,0,0,0.3);'\x3e"
-"\x3cdiv style='font-size:11px;font-weight:700;color:#475569;letter-spacing:1.5px;'\x3eKOLLER HOLZBAU GMBH\x3c/div\x3e"
-"\x3ch2 style='color:#1E3A5F;margin-top:6px;'\x3eIhre Vorprojekt-Studie ist bereit\x3c/h2\x3e"
-f"\x3cp style='margin:18px 0;'\x3e\x3ca href='{pdf_u}' target='_blank' style='display:inline-block;background:#1E3A5F;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'\x3e1. Vorprojekt-Machbarkeitsstudie (PDF) herunterladen\x3c/a\x3e\x3c/p\x3e"
-f"\x3cp style='margin:18px 0;'\x3e\x3ca href='{dxf_u}' style='display:inline-block;background:#475569;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'\x3e2. 3D-CAD-Modell inkl. Parzelle & Varianten (DXF) herunterladen\x3c/a\x3e\x3c/p\x3e"
-"\x3cp style='margin-top:24px;'\x3e\x3ca href='/' style='color:#475569;font-size:13px;'\x3e← Zurück zum Studio\x3c/a\x3e\x3c/p\x3e\x3c/div\x3e\x3c/body\x3e\x3c/html\x3e"
-)
-
----
-
-Klicke auf **Commit changes** und warte auf [Render](https://dashboard.render.com), bis das Deployment wieder auf **„Live“** steht. Lade danach die Seite mit **Strg + F5** neu.
-
-<FollowUp>
-Gib mir gerne Bescheid, sobald du alle 6 Blöcke gespeichert hast und wie die **Oberschan-Parzelle** sowie die **Download-Buttons** jetzt funktionieren!
-</FollowUp>
+        "<html><body style='font-family:Segoe UI,Arial;text-align:center;padding:50px;background:#0F172A;color:#fff;'>"
+        "<div style='background:#fff;color:#1E293B;max-width:520px;margin:auto;padding:34px;border-radius:8px;border-top:5px solid #1E3A5F;'>"
+        "<h2 style='color:#1E3A5F;'>Ihre Vorprojekt-Studie ist bereit</h2>"
+        f"<p style='margin:18px 0;'><a href='{pdf_u}' target='_blank' style='display:inline-block;background:#1E3A5F;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>1. Vorprojekt-Machbarkeitsstudie (PDF) herunterladen</a></p>"
+        f"<p style='margin:18px 0;'><a href='{dxf_u}' style='display:inline-block;background:#475569;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>2. 3D-CAD-Modell inkl. Parzelle &amp; Varianten (DXF) herunterladen</a></p>"
+        "<p><a href='/' style='color:#475569;'>Zurück zum Studio</a></p></div></body></html>"
+    )

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; margin: 0; padding: 0; color: #1E293B; background: #fff; font-size: 9.2pt; line-height: 1.42; }
+    .page { width: 210mm; height: 297mm; padding: 14mm 15mm 13mm 18mm; position: relative; page-break-after: always; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
+    .page:last-child { page-break-after: auto; }
+    .accent-bar { position: absolute; top: 0; left: 0; width: 6mm; height: 100%; background: linear-gradient(180deg, #1E3A5F 0%, #475569 100%); }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #1E3A5F; padding-bottom: 8px; margin-bottom: 12px; }
+    .doc-kicker { font-size: 7.3pt; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: #475569; }
+    .page-title { font-size: 15.5pt; font-weight: 800; color: #1E3A5F; letter-spacing: -0.3px; margin-top: 2px; }
+    .plan-meta { text-align: right; font-size: 8pt; color: #475569; line-height: 1.35; }
+    .hero-box { background: linear-gradient(135deg, #1E3A5F 0%, #334155 100%); color: #fff; border-radius: 6px; padding: 14px 18px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .hero-addr { font-size: 13.5pt; font-weight: 700; margin-top: 2px; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .kpi-card { background: #F8FAFC; border: 1px solid #CBD5E1; border-top: 3px solid #1E3A5F; border-radius: 4px; padding: 9px 11px; }
+    .kpi-label { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.6px; color: #64748B; font-weight: 700; }
+    .kpi-val { font-size: 14pt; font-weight: 800; color: #0F172A; margin-top: 2px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+    .card { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 5px; padding: 11px 13px; }
+    .card-dark { background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 5px; padding: 11px 13px; }
+    .card-title { font-size: 7.6pt; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; color: #1E3A5F; border-bottom: 1px solid #E2E8F0; padding-bottom: 5px; margin-bottom: 7px; display: flex; justify-content: space-between; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+    .data-table td, .data-table th { padding: 4.5px 4px; border-bottom: 1px solid #F1F5F9; text-align: left; }
+    .data-table th { font-size: 7.3pt; text-transform: uppercase; color: #475569; border-bottom: 1px solid #CBD5E1; }
+    .data-table td.val { text-align: right; font-weight: 700; color: #0F172A; font-variant-numeric: tabular-nums; }
+    .cad-frame { border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 4px; padding: 8px; text-align: center; position: relative; background-image: radial-gradient(#CBD5E1 0.6px, transparent 0.6px); background-size: 12px 12px; }
+    .cad-stamp { position: absolute; bottom: 6px; right: 8px; background: rgba(248,250,252,0.95); border: 1px solid #64748B; padding: 3px 7px; font-size: 6.8pt; font-family: monospace; color: #1E3A5F; font-weight: 700; }
+    .var-badge { display: inline-block; background: #1E3A5F; color: #fff; font-size: 7pt; font-weight: 700; padding: 2px 7px; border-radius: 3px; text-transform: uppercase; margin-bottom: 4px; }
+    .footer { border-top: 1px solid #CBD5E1; padding-top: 6px; font-size: 7.3pt; color: #475569; display: flex; justify-content: space-between; align-items: center; }
+  </style>
+</head>
+<body>
+
+  <!-- SEITE 1: PARZELLEN-ANALYSE & BAUREGLEMENT -->
+  <div class="page">
+    <div class="accent-bar"></div>
+    <div>
+      <div class="header">
+        <div>
+          <div class="doc-kicker">Projektentwicklung &bull; Machbarkeitsstudie &bull; Generalunternehmen</div>
+          <div class="page-title">Baurechtliches Vorprojekt &amp; Potenzialstudie</div>
+          <div style="font-size:8.8pt; color:#475569; margin-top:2px;"><strong>Objekt:</strong> {{ADRESSE}}</div>
+        </div>
+        <div style="text-align:right;">{{LOGO}}</div>
+      </div>
+
+      <div class="hero-box">
+        <div>
+          <div style="font-size:7.2pt; text-transform:uppercase; letter-spacing:1.2px; color:#CBD5E1;">Kataster &amp; Zonenordnung ({{LAND}})</div>
+          <div class="hero-addr">{{ZONE_NAME}} ({{ZONE_CODE}})</div>
+        </div>
+        <div style="text-align:right; font-size:8.2pt; color:#E2E8F0;">
+          <div>Parzelle / EGRID: <strong style="color:#fff;">{{PARZELLE_NR}}</strong></div>
+          <div>Datum: <strong style="color:#fff;">{{DATUM}}</strong></div>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-card"><div class="kpi-label">Parzellenfläche</div><div class="kpi-val">{{PARZELLE_M2}} m²</div></div>
+        <div class="kpi-card"><div class="kpi-label">Bestand Grundfläche</div><div class="kpi-val">{{BESTAND_M2}} m²</div></div>
+        <div class="kpi-card"><div class="kpi-label">Max. Geschossfläche</div><div class="kpi-val" style="color:#1E3A5F;">{{MAX_BGF}} m²</div></div>
+        <div class="kpi-card"><div class="kpi-label">Ausbau-Potenzial</div><div class="kpi-val" style="color:#059669;">+{{POTENZIAL_M2}} m²</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title"><span>01 / Kataster &amp; Baufeld (Grenzabstände)</span><span>Geoportal</span></div>
+          <div class="cad-frame">
+            <img src="vp_lageplan.png" style="width:100%; max-height:205px; object-fit:contain;">
+            <div class="cad-stamp">BAUFELD &bull; GRENZABSTAND {{GRENZ_KLEIN}} M / {{GRENZ_GROSS}} M</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>02 / Massgebendes Baureglement</span><span>ÖREB / Gemeinde</span></div>
+          <table class="data-table">
+            <tr><td>Gemeinde / Region:</td><td class="val">{{GEMEINDE}}</td></tr>
+            <tr><td>Bauzone / Nutzungsart:</td><td class="val">{{ZONE_CODE}}</td></tr>
+            <tr><td>Ausnützungsziffer (AZ / GFZ):</td><td class="val">{{AZ_WERT}}</td></tr>
+            <tr><td>Zulässige Vollgeschosse:</td><td class="val">{{GESCHOSSE}} Geschosse</td></tr>
+            <tr><td>Max. Gebäudehöhe / Firsthöhe:</td><td class="val">{{GEBAEUDE_H}} m / {{FIRST_H}} m</td></tr>
+            <tr><td>Kleiner Grenzabstand:</td><td class="val">{{GRENZ_KLEIN}} m</td></tr>
+            <tr><td>Grosser Grenzabstand (Hauptseite):</td><td class="val">{{GRENZ_GROSS}} m</td></tr>
+            <tr><td>Überbaubare Baufeldfläche:</td><td class="val">{{BAUFELD_M2}} m²</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-dark" style="margin-top:11px;">
+        <div class="card-title"><span>03 / Strategische Empfehlung Koller Holzbau GmbH</span><span>Systemholzbau</span></div>
+        <p style="margin:0; font-size:8.4pt; color:#334155;">
+          {{EMPFEHLUNG_TEXT}}
+        </p>
+      </div>
+    </div>
+    <div class="footer">
+      <span>KOLLER HOLZBAU GMBH &bull; Sarganserland &bull; Werdenberg &bull; Rheintal &bull; Liechtenstein</span>
+      <span>Vorprojekt 01 / 03</span>
+    </div>
+  </div>
+  <!-- SEITE 2: 3 ARCHITEKTONISCHE NUTZUNGSVARIANTEN (3D-VOLUMENSTUDIE) -->
+  <div class="page">
+    <div class="accent-bar"></div>
+    <div>
+      <div class="header">
+        <div>
+          <div class="doc-kicker">Volumenstudie &amp; 3D-Visualisierung</div>
+          <div class="page-title">Variantenvergleich Parzellenausnutzung</div>
+          <div style="font-size:8.8pt; color:#475569; margin-top:2px;"><strong>Objekt:</strong> {{ADRESSE}}</div>
+        </div>
+        <div class="plan-meta"><strong>Zone:</strong> {{ZONE_CODE}}<br><strong>Datum:</strong> {{DATUM}}</div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="var-badge">Variante A &bull; Bestand+</div>
+          <div style="font-weight:800; font-size:9.5pt; color:#1E3A5F; margin-bottom:4px;">Holzbau-Aufstockung</div>
+          <div class="cad-frame" style="margin-bottom:6px;"><img src="vp_var1_3d.png" style="width:100%; max-height:135px; object-fit:contain;"></div>
+          <table class="data-table">
+            <tr><td>BGF Total:</td><td class="val">{{V1_BGF}} m²</td></tr>
+            <tr><td>Wohneinheiten:</td><td class="val">{{V1_WE}} WE</td></tr>
+            <tr><td>Geschosse:</td><td class="val">{{V1_GESCH}}</td></tr>
+            <tr><td>Richtpreis GU:</td><td class="val">CHF {{V1_KOSTEN}}</td></tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="var-badge">Variante B &bull; Verdichtung</div>
+          <div style="font-weight:800; font-size:9.5pt; color:#1E3A5F; margin-bottom:4px;">Anbau &amp; Erweiterung</div>
+          <div class="cad-frame" style="margin-bottom:6px;"><img src="vp_var2_3d.png" style="width:100%; max-height:135px; object-fit:contain;"></div>
+          <table class="data-table">
+            <tr><td>BGF Total:</td><td class="val">{{V2_BGF}} m²</td></tr>
+            <tr><td>Wohneinheiten:</td><td class="val">{{V2_WE}} WE</td></tr>
+            <tr><td>Geschosse:</td><td class="val">{{V2_GESCH}}</td></tr>
+            <tr><td>Richtpreis GU:</td><td class="val">CHF {{V2_KOSTEN}}</td></tr>
+          </table>
+        </div>
+
+        <div class="card" style="border:1.5px solid #1E3A5F; background:#F8FAFC;">
+          <div class="var-badge" style="background:#059669;">Variante C &bull; Maximum</div>
+          <div style="font-weight:800; font-size:9.5pt; color:#1E3A5F; margin-bottom:4px;">Holz-Ersatzneubau</div>
+          <div class="cad-frame" style="margin-bottom:6px;"><img src="vp_var3_3d.png" style="width:100%; max-height:135px; object-fit:contain;"></div>
+          <table class="data-table">
+            <tr><td>BGF Total:</td><td class="val">{{V3_BGF}} m²</td></tr>
+            <tr><td>Wohneinheiten:</td><td class="val">{{V3_WE}} WE</td></tr>
+            <tr><td>Geschosse:</td><td class="val">{{V3_GESCH}}</td></tr>
+            <tr><td>Richtpreis GU:</td><td class="val">CHF {{V3_KOSTEN}}</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <div class="card-title"><span>Detaillierter Kennzahlen- &amp; Wirtschaftlichkeitsvergleich</span><span>Koller Holzbau GU</span></div>
+        <table class="data-table">
+          <tr>
+            <th>Kriterium</th>
+            <th>Ist-Zustand</th>
+            <th>Var. A: Aufstockung</th>
+            <th>Var. B: Anbau</th>
+            <th>Var. C: Ersatzneubau</th>
+          </tr>
+          <tr><td>Bruttogeschossfläche (BGF)</td><td>{{IST_BGF}} m²</td><td><b>{{V1_BGF}} m²</b></td><td><b>{{V2_BGF}} m²</b></td><td><b>{{V3_BGF}} m²</b></td></tr>
+          <tr><td>Hauptnutzfläche (HNF ~82%)</td><td>{{IST_HNF}} m²</td><td>{{V1_HNF}} m²</td><td>{{V2_HNF}} m²</td><td>{{V3_HNF}} m²</td></tr>
+          <tr><td>Ausnützungsgrad der Parzelle</td><td>{{IST_AUSN}}%</td><td>{{V1_AUSN}}%</td><td>{{V2_AUSN}}%</td><td><b>{{V3_AUSN}}%</b></td></tr>
+          <tr><td>Mögliche Wohneinheiten (Ø 95 m²)</td><td>{{IST_WE}} WE</td><td>{{V1_WE}} WE</td><td>{{V2_WE}} WE</td><td><b>{{V3_WE}} WE</b></td></tr>
+          <tr><td>Bauzeit Holz-Elementbau vor Ort</td><td>–</td><td>ca. 3–4 Monate</td><td>ca. 4–5 Monate</td><td>ca. 7–9 Monate</td></tr>
+          <tr><td>Geschätzte Baukosten (BKP 2)</td><td>–</td><td>CHF {{V1_KOSTEN}}</td><td>CHF {{V2_KOSTEN}}</td><td>CHF {{V3_KOSTEN}}</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="footer">
+      <span>KOLLER HOLZBAU GMBH &bull; {{ADRESSE}}</span>
+      <span>Vorprojekt 02 / 03</span>
+    </div>
+  </div>
+
+  <!-- SEITE 3: SITUATIONSPLAN & 3D-CAD-GRUNDLAGEN -->
+  <div class="page">
+    <div class="accent-bar"></div>
+    <div>
+      <div class="header">
+        <div>
+          <div class="doc-kicker">Werkplanung &amp; CAD-Schnittstelle</div>
+          <div class="page-title">Situationsplan &amp; Baufeld-Geometrie</div>
+          <div style="font-size:8.8pt; color:#475569; margin-top:2px;"><strong>Objekt:</strong> {{ADRESSE}}</div>
+        </div>
+        <div class="plan-meta"><strong>CAD-Export:</strong> Vorprojekt_3D.dxf<br><strong>Datum:</strong> {{DATUM}}</div>
+      </div>
+
+      <div class="cad-frame" style="padding:12px;">
+        <img src="vp_situation_detail.png" style="max-height:430px; max-width:95%;">
+        <div class="cad-stamp">SITUATIONSPLAN &bull; PARZELLE + BAUFELD + VARIANTEN</div>
+      </div>
+
+      <div class="card-dark" style="margin-top:12px;">
+        <div class="card-title"><span>Weiterbearbeitung im CAD (Cadwork / ArchiCAD / AutoCAD)</span><span>Layer-Struktur</span></div>
+        <p style="margin:0; font-size:8.4pt; color:#334155;">
+          Im mitgelieferten 3D-CAD-Modell (<code>Vorprojekt_3D.dxf</code>) sind die Parzellengrenze (Layer <code>PARZELLE</code>), die gesetzliche Baulinie nach Grenzabstand (Layer <code>BAUFELD_GRENZABSTAND</code>) sowie alle drei Gebäudevolumen (<code>VAR_A_AUFSTOCKUNG</code>, <code>VAR_B_ANBAU</code>, <code>VAR_C_ERSATZNEUBAU</code>) im wahren Metermassstab hinterlegt. Gerne begleiten wir Sie als Generalunternehmer von der Baueingabe bis zur schlüsselfertigen Übergabe.
+        </p>
+      </div>
+    </div>
+    <div class="footer">
+      <span>KOLLER HOLZBAU GMBH &bull; {{ADRESSE}} &bull; Unverbindliche Machbarkeitsstudie</span>
+      <span>Vorprojekt 03 / 03</span>
+    </div>
+  </div>
+
+</body>
+</html>

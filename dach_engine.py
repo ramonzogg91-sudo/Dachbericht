@@ -328,14 +328,14 @@ def verarbeite_auftrag(daten):
 "{{V_TD}}": "".join([f"\x3ctd\x3e{fmt(netto*(1+v/100))}\x3c/td\x3e" for v in stufen]),
 "{{LUFTBILD_BOX}}": luftbild_box, "{{SOLAR_SEITE}}": solar_seite
 }
-for k, v in ersetzungen.items():
-html = html.replace(k, v)
-html = re.sub(r'\x3cdiv class="page-title"\x3e([^\x3c]+)\x3c/div\x3e', rf'\x3cdiv class="page-title"\x3e\1\x3c/div\x3e\x3cdiv style="font-size:9pt;color:#475569;"\x3e\x3cstrong\x3eObjekt:\x3c/strong\x3e {daten.adresse}\x3c/div\x3e', html)
-for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
-p_img = os.path.join(work_dir, img_name)
-if os.path.exists(p_img):
-b64_str = base64.b64encode(open(p_img, "rb").read()).decode("utf-8")
-html = html.replace(f'src="{img_name}"', f'src="data:image/png;base64,{b64_str}"')
-WeasyHTML(string=html).write_pdf(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))
-gc.collect()
-return auftrag_id
+    for k, v in ersetzungen.items():
+        html = html.replace(k, v)
+    html = re.sub(r'\x3cdiv class="page-title"\x3e([^\x3c]+)\x3c/div\x3e', rf'\x3cdiv class="page-title"\x3e\1\x3c/div\x3e\x3cdiv style="font-size:9pt;color:#475569;"\x3e\x3cstrong\x3eObjekt:\x3c/strong\x3e {daten.adresse}\x3c/div\x3e', html)
+    for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
+        p_img = os.path.join(work_dir, img_name)
+        if os.path.exists(p_img):
+            b64_str = base64.b64encode(open(p_img, "rb").read()).decode("utf-8")
+            html = html.replace(f'src="{img_name}"', f'src="data:image/png;base64,{b64_str}"')
+    WeasyHTML(string=html).write_pdf(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))
+    gc.collect()
+    return auftrag_id

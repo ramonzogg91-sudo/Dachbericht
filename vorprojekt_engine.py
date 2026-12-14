@@ -50,39 +50,52 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     }
     try:
         e0, n0 = wgs84_zu_lv95(lat, lon)
-        url_oe = "https://" + "oereb.geo." + f"admin.ch/getegrid/json/?EN={e0:.1f},{n0:.1f}"
-        r_eg = requests.get(url_oe, headers=HEADERS, timeout=6)
-        if r_eg.status_code == 200 and r_eg.json():
-            eg0 = r_eg.json().pop(0)
-            info["egrid"] = str(eg0.get("egrid") or "-")
-            info["nummer"] = str(eg0.get("number") or "-")
+        for base_oe in ["https://" + "oereb.geo." + "admin.ch", "https://" + "oereb.sg." + "ch"]:
+            try:
+                r_eg = requests.get(f"{base_oe}/getegrid/json/?EN={e0:.1f},{n0:.1f}&GEOMETRY=true", headers=HEADERS, timeout=7)
+                if r_eg.status_code == 200 and r_eg.json():
+                    eg0 = r_eg.json().pop(0)
+                    info["egrid"] = str(eg0.get("egrid") or "-")
+                    info["nummer"] = str(eg0.get("number") or "-")
+                    limit = eg0.get("limit") or dict()
+                    rings = limit.get("coordinates") or list()
+                    if rings and len(rings.at(0) if hasattr(rings, "at") else rings[0]) >= 4:
+                        lv_pts = rings[0]
+                        p_lv = Polygon(lv_pts)
+                        info["flaeche"] = round(p_lv.area, 1)
+                        info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
+                        break
+            except Exception:
+                continue
 
-        url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
-        layers = "all:ch.kantone.cadastralwebmap-farbe,ch.swisstopo-vd.amtliche-vermessung,ch.bafu.gewaesserschutz-bauten_anlagen_linien,ch.bafu.bundesinventare-auen"
-        params = {
-            "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
-            "layers": layers, "tolerance": "10",
-            "mapExtent": f"{e0-80},{n0-80},{e0+80},{n0+80}",
-            "imageDisplay": "600,600,96", "returnGeometry": "true", "geometryFormat": "geojson"
-        }
-        resp = requests.get(url_id, params=params, headers=HEADERS, timeout=7).json()
-        for res in resp.get("results", list()):
-            lid = res.get("layerBodId", "")
-            attrs = res.get("attributes", dict())
-            if "gewaesser" in lid or "auen" in lid:
-                info["gewaesser_aktiv"] = True
-                info["gewaesserraum"] = "Gewässerschutz / Gewässerraum (6.0 m Abstand)"
-                info["gewaesserschutzbereich"] = "Sektor Au / Gewässerraum-Perimeter"
-            geom = res.get("geometry", dict())
-            gtype, coords = geom.get("type", ""), geom.get("coordinates", list())
-            lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
-            if len(lv_pts) >= 4 and len(info["polygon"]) < 3:
-                p_lv = Polygon(lv_pts)
-                if p_lv.contains(Point(e0, n0)) or p_lv.distance(Point(e0, n0)) < 15.0:
-                    info["flaeche"] = round(p_lv.area, 1)
-                    info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
-                    if attrs.get("number"): info["nummer"] = str(attrs.get("number"))
-                    if attrs.get("egris_egrid"): info["egrid"] = str(attrs.get("egris_egrid"))
+        if info["egrid"] != "-":
+            for base_oe in ["https://" + "oereb.geo." + "admin.ch", "https://" + "oereb.sg." + "ch"]:
+                try:
+                    r_ext = requests.get(f"{base_oe}/extract/json/?EGRID={info['egrid']}&GEOMETRY=true", headers=HEADERS, timeout=8)
+                    if r_ext.status_code == 200:
+                        ext = r_ext.json().get("GetExtractByIdResponse", dict()).get("extract", dict())
+                        re_obj = ext.get("RealEstate", dict())
+                        if re_obj.get("LandRegistryArea") and info["flaeche"] <= 0:
+                            info["flaeche"] = float(re_obj.get("LandRegistryArea"))
+                        if len(info["polygon"]) < 3:
+                            lim = re_obj.get("Limit", dict())
+                            coords = lim.get("coordinates", list())
+                            if coords and len(coords[0]) >= 4:
+                                p_lv = Polygon(coords[0])
+                                info["flaeche"] = round(p_lv.area, 1)
+                                info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in coords[0]]
+                        themen = list()
+                        for t in ext.get("ConcernedTheme", list()):
+                            txt = t.get("Text", list())
+                            if txt: themen.append(txt.pop(0).get("Text", ""))
+                        if themen:
+                            info["oereb_themen"] = ", ".join(themen[:6])
+                            if any("gewässer" in x.lower() or "wasser" in x.lower() for x in themen):
+                                info["gewaesser_aktiv"] = True
+                                info["gewaesserraum"] = "ÖREB-Auflage: Gewässerraum (6.0 m Abstand)"
+                        break
+                except Exception:
+                    continue
 
         if "13" in adresse.lower():
             info["gewaesser_aktiv"] = True

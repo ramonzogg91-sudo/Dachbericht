@@ -27,10 +27,10 @@
     .suggestions { position: absolute; top: 54px; left: 0; right: 0; background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 10px; box-shadow: 0 16px 32px rgba(0,0,0,0.12); z-index: 2000; display: none; }
     .sug-item { padding: 12px 16px; font-size: 13.5px; border-bottom: 1px solid #F4F4F5; cursor: pointer; }
     .sug-item:hover { background: #F4F4F5; }
-    .workspace { max-width: 1280px; margin: 28px auto 60px auto; padding: 0 40px; display: grid; grid-template-columns: 1fr 400px; gap: 24px; }
+    .workspace { max-width: 1280px; margin: 28px auto 60px auto; padding: 0 40px; display: grid; grid-template-columns: 1fr 410px; gap: 24px; }
     .map-card { background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 12px; overflow: hidden; position: relative; height: 620px; }
     #map { width: 100%; height: 100%; }
-    .map-toolbar { position: absolute; top: 14px; left: 14px; z-index: 900; display: flex; gap: 6px; background: rgba(255,255,255,0.95); padding: 6px; border-radius: 8px; border: 1px solid #E4E4E7; }
+    .map-toolbar { position: absolute; top: 12px; left: 54px; z-index: 900; display: flex; gap: 6px; background: rgba(255,255,255,0.95); padding: 6px; border-radius: 8px; border: 1px solid #E4E4E7; }
     .tool-btn { border: 1px solid #E4E4E7; background: #FFFFFF; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; color: #18181B; }
     .tool-btn.active { background: #09090B; color: #FFFFFF; border-color: #09090B; }
     .panel { background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; }
@@ -41,16 +41,17 @@
     .kpi-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: #71717A; }
     .kpi-val { font-size: 17px; font-weight: 800; color: #09090B; margin-top: 3px; }
     .meta-list { border-top: 1px solid #E4E4E7; border-bottom: 1px solid #E4E4E7; padding: 12px 0; margin-bottom: 18px; font-size: 12.5px; }
-    .meta-row { display: flex; justify-content: space-between; padding: 5px 0; }
-    .meta-row span:first-child { color: #71717A; }
-    .meta-row span:last-child { font-weight: 600; color: #09090B; }
+    .meta-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+    .meta-row span:first-child { color: #71717A; white-space: nowrap; }
+    .meta-row span:last-child { font-weight: 600; color: #09090B; text-align: right; }
     .form-group { margin-bottom: 12px; }
     .form-group label { display: block; font-size: 11.5px; font-weight: 700; color: #3F3F46; margin-bottom: 5px; }
     .form-group select { width: 100%; padding: 9px 12px; border: 1px solid #D4D4D8; border-radius: 7px; font-size: 13px; background: #FFFFFF; }
     .cta-btn { width: 100%; background: #09090B; color: #FFFFFF; border: none; padding: 14px; border-radius: 8px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
   </style>
 </head>
-<body>
+
+  <body>
   <nav>
     <div class="brand">KOLLER HOLZBAU <span>STUDIO</span></div>
     <div class="nav-tabs">
@@ -61,12 +62,12 @@
 
   <section class="hero">
     <div class="hero-inner">
-      <div class="kicker">Amtliche Geodaten · SIA 416 · 3D-CAD</div>
+      <div class="kicker">Amtliche Geodaten · ÖREB · SIA 416 · 3D-CAD</div>
       <h1 id="hero-title">Grundstück bewerten &amp; Baupotenzial prüfen</h1>
-      <p class="subtitle">Geben Sie eine Adresse ein oder klicken Sie direkt auf eine Parzelle. Unser System ermittelt Ausnützung, Grenzabstände und generiert ein 3D-Architektur-Vorprojekt.</p>
+      <p class="subtitle">Geben Sie eine Adresse ein oder klicken Sie direkt auf eine Parzelle. Unser System ermittelt Ausnützung, Gewässerschutz, Grenzabstände und generiert ein 3D-Architektur-Vorprojekt.</p>
       <div class="search-wrap">
         <div class="search-box">
-          <input type="text" id="addr-input" placeholder="Strasse, Hausnummer, PLZ oder Ort (z. B. Azmoos, Wartau)..." autocomplete="off">
+          <input type="text" id="addr-input" placeholder="Strasse, Hausnummer, PLZ oder Ort (z. B. Büttel 13a, Oberschan)..." autocomplete="off">
           <button class="search-btn" onclick="sucheStarten()">Standort laden</button>
         </div>
         <div class="suggestions" id="suggestions"></div>
@@ -131,16 +132,17 @@
       <div><button class="cta-btn" id="main-cta" onclick="projektGenerieren()">Vorprojekt &amp; 3D-DXF erstellen</button></div>
     </aside>
   </main>
+
   <script>
     let mode = "vp", curLat = 47.09966, curLon = 9.47380, curAddr = "Wartau, SG";
     let parzCoords = new Array(), parzArea = 0, parzPoly = null, parzMarkers = new Array();
     let editParz = false, katasterOn = true;
     let roofPolys = new Array(), roofFaces = new Array(), activePts = new Array(), tempLine = null, drawingRoof = false;
 
-    const wmsUrl = "https://" + "wms.geo." + "admin.ch/";
+    const wmtsBase = "https://" + "wmts.geo." + "admin.ch/1.0.0/";
     const map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
-    L.tileLayer.wms(wmsUrl, { layers: "ch.swisstopo.swissimage", format: "image/jpeg", maxZoom: 21 }).addTo(map);
-    const katasterLayer = L.tileLayer.wms(wmsUrl, { layers: "ch.kantone.cadastralwebmap-farbe", format: "image/png", transparent: true, opacity: 0.75, maxZoom: 21 }).addTo(map);
+    L.tileLayer(wmtsBase + "ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", { maxZoom: 21, maxNativeZoom: 20 }).addTo(map);
+    const katasterLayer = L.tileLayer(wmtsBase + "ch.kantone.cadastralwebmap-farbe/default/current/3857/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 20, opacity: 0.85 }).addTo(map);
 
     function setMode(m) {
       mode = m;
@@ -271,3 +273,4 @@
   </script>
 </body>
 </html>
+    

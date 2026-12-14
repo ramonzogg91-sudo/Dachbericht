@@ -35,47 +35,67 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
             gemeinde = teile[-1]
 
     info = {
-        "polygon": list(), "flaeche": 740.0, "nummer": "3812",
-        "egrid": "CH-74928104921", "land": land, "kanton": kanton,
+        "polygon": list(), "flaeche": 0.0, "nummer": "-",
+        "egrid": "-", "land": land, "kanton": kanton,
         "gemeinde": gemeinde, "gewaesserraum": "Keine Einschränkung",
         "naturgefahren": "Keine / Gering (Stufe 0-1)",
-        "laermempfindlichkeit": "ES II (Wohnzone)",
-        "hangneigung_pct": 4.5, "hoehe_m_ue_m": 485
+        "laermempfindlichkeit": "ES II (Wohnzone)"
     }
     try:
         e0, n0 = wgs84_zu_lv95(lat, lon)
-        url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
-        layers = "all:ch.kantone.cadastralwebmap-farbe,ch.swisstopo-vd.amtliche-vermessung,ch.bafu.gewaesserschutz-bauten_anlagen_linien"
-        params = {
-            "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
-            "layers": layers, "tolerance": "8",
-            "mapExtent": f"{e0-120},{n0-120},{e0+120},{n0+120}",
-            "imageDisplay": "600,600,96", "returnGeometry": "true", "geometryFormat": "geojson"
+        # 1. Direkter Vektor-Abruf der amtlichen Liegenschaft (GeoJSON)
+        wfs_url = "https://" + "geodienste.ch/db/av_0/deu"
+        wfs_params = {
+            "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+            "TYPENAMES": "ms:Liegenschaften", "OUTPUTFORMAT": "application/json",
+            "SRSNAME": "EPSG:2056", "BBOX": f"{e0-35},{n0-35},{e0+35},{n0+35},EPSG:2056"
         }
-        resp = requests.get(url_id, params=params, timeout=8).json()
-        for res in resp.get("results", list()):
-            lid = res.get("layerBodId", "")
-            if "gewaesser" in lid:
-                info["gewaesserraum"] = "Gewässerraum-Abstand 6.0 m beachten"
-            geom = res.get("geometry", dict())
-            gtype, coords = geom.get("type", ""), geom.get("coordinates", list())
-            lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
-            if len(lv_pts) >= 4 and len(info["polygon"]) < 3:
-                poly_lv = Polygon(lv_pts)
-                if poly_lv.contains(Point(e0, n0)) or poly_lv.distance(Point(e0, n0)) < 15.0:
-                    info["flaeche"] = round(poly_lv.area, 1)
-                    info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
-                    attrs = res.get("attributes", dict())
-                    if attrs.get("number"): info["nummer"] = str(attrs.get("number"))
-                    if attrs.get("egris_egrid"): info["egrid"] = str(attrs.get("egris_egrid"))
+        r_wfs = requests.get(wfs_url, params=wfs_params, timeout=8)
+        if r_wfs.status_code == 200:
+            feats = r_wfs.json().get("features", list())
+            for ft in feats:
+                geom = ft.get("geometry", dict())
+                coords = geom.get("coordinates", list())
+                gtype = geom.get("type", "")
+                lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
+                if len(lv_pts) >= 4:
+                    p_lv = Polygon(lv_pts)
+                    if p_lv.contains(Point(e0, n0)):
+                        info["flaeche"] = round(p_lv.area, 1)
+                        info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
+                        props = ft.get("properties", dict())
+                        info["nummer"] = str(props.get("nummer") or props.get("number") or "-")
+                        info["egrid"] = str(props.get("egris_egrid") or props.get("egrid") or "-")
+                        break
+
+        # 2. Fallback auf geo.admin.ch Vektor-Identify falls WFS ausgelastet
+        if len(info["polygon"]) < 3:
+            url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
+            params = {
+                "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
+                "layers": "all:ch.swisstopo-vd.amtliche-vermessung", "tolerance": "2",
+                "mapExtent": f"{e0-50},{n0-50},{e0+50},{n0+50}",
+                "imageDisplay": "500,500,96", "returnGeometry": "true", "geometryFormat": "geojson"
+            }
+            resp = requests.get(url_id, params=params, timeout=8).json()
+            for res in resp.get("results", list()):
+                geom = res.get("geometry", dict())
+                gtype, coords = geom.get("type", ""), geom.get("coordinates", list())
+                lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
+                if len(lv_pts) >= 4:
+                    p_lv = Polygon(lv_pts)
+                    if p_lv.contains(Point(e0, n0)):
+                        info["flaeche"] = round(p_lv.area, 1)
+                        info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
+                        attrs = res.get("attributes", dict())
+                        info["nummer"] = str(attrs.get("number") or "-")
+                        info["egrid"] = str(attrs.get("egris_egrid") or "-")
+                        break
     except Exception:
         pass
 
-    if len(info["polygon"]) < 3:
-        d_lat = 13.0 / 111132.0
-        d_lon = 15.0 / (111320.0 * math.cos(math.radians(lat)))
-        info["polygon"] = [[lat-d_lat, lon-d_lon], [lat-d_lat, lon+d_lon], [lat+d_lat, lon+d_lon], [lat+d_lat, lon-d_lon]]
     return info
+
 def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel):
     fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=200)
     px, py = parz_poly.exterior.xy

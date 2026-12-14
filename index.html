@@ -340,47 +340,51 @@
       aktuellePunkte = [];
       document.getElementById('status').innerText = fertigeFlaechen.length + " Dachfläche(n) erfasst.";
     }
-
     function letzteLoeschen() {
       if (aktuellePunkte.length > 0) {
         aktuellePunkte.pop();
         if (aktuelleLinie) map.removeLayer(aktuelleLinie);
         aktuelleLinie = L.polyline(aktuellePunkte, { color: '#38BDF8', weight: 3 }).addTo(map);
-      } else if (fertigeFlaechen.length > 0) {fertigeFlaechen.pop();
-map.removeLayer(gezeichneteLayer.pop());
-}
-}
-async function zurKasse() {
-if (aktuellePunkte.length >= 3) flaecheAbschliessen();
-if (fertigeFlaechen.length === 0) { alert("Bitte zuerst mindestens eine Dachfläche einzeichnen."); return; }
-document.getElementById('status').innerText = "Generiere 6-seitigen Dachbericht, Solar-Plan & 3D-DXF...";
-try {
-const resp = await fetch('/api/create-checkout', {
-method: 'POST', headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon, flaechen: fertigeFlaechen })
-});
-const data = await resp.json();
-if (!resp.ok) throw new Error(data.detail || "Fehler");
-if (data.checkout_url) window.location.href = data.checkout_url;
-} catch (err) { document.getElementById('status').innerText = "Fehler: " + err.message; }
-}
-async function vorprojektStarten() {
-if (aktuellePunkte.length >= 3) parzelleManuellStarten();
-if (parzellenPolygon.length < 3) { alert("Bitte zuerst eine Adresse in CH/FL laden."); return; }
-document.getElementById('status').innerText = "Berechne Baureglement, zeichne Raum-Grundrisse auf Parzelle & erstelle 3D-DXF...";
-try {
-const resp = await fetch('/api/vorprojekt', {
-method: 'POST', headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({
-adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon,
-parzelle: parzellenPolygon, parzellen_nr: parzellenDaten.nummer, gemeinde: parzellenDaten.gemeinde,
-land: parzellenDaten.land, bauvorhaben: document.getElementById('vp-typ').value,
-bauzone: document.getElementById('vp-zone').value, dachform: document.getElementById('vp-dachform').value
-})
-});
-const data = await resp.json();
-if (!resp.ok) throw new Error(data.detail || "Fehler");
-if (data.checkout_url) window.location.href = data.checkout_url;
-} catch (err) { document.getElementById('status').innerText = "Fehler: " + err.message; }
-}
+      } else if (fertigeFlaechen.length > 0) {
+        fertigeFlaechen.pop();
+        map.removeLayer(gezeichneteLayer.pop());
+      }
+    }
 
+    async function zurKasse() {
+      if (aktuellePunkte.length >= 3) flaecheAbschliessen();
+      if (fertigeFlaechen.length === 0) { alert("Bitte zuerst mindestens eine Dachfläche einzeichnen."); return; }
+      document.getElementById('status').innerText = "Generiere 6-seitigen Dachbericht, Solar-Plan & 3D-DXF...";
+      try {
+        const resp = await fetch('/api/create-checkout', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon, flaechen: fertigeFlaechen })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || "Fehler");
+        if (data.checkout_url) window.location.href = data.checkout_url;
+      } catch (err) { document.getElementById('status').innerText = "Fehler: " + err.message; }
+    }
+
+    async function vorprojektStarten() {
+      if (aktuellePunkte.length >= 3) parzelleManuellStarten();
+      if (parzellenPolygon.length < 3) { alert("Bitte zuerst eine Adresse in CH/FL laden."); return; }
+      document.getElementById('status').innerText = "Berechne Baureglement, zeichne Raum-Grundrisse auf Parzelle & erstelle 3D-DXF...";
+      try {
+        const resp = await fetch('/api/vorprojekt', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon,
+            parzelle: parzellenPolygon, parzellen_nr: parzellenDaten.nummer, gemeinde: parzellenDaten.gemeinde,
+            land: parzellenDaten.land, bauvorhaben: document.getElementById('vp-typ').value,
+            bauzone: document.getElementById('vp-zone').value, dachform: document.getElementById('vp-dachform').value
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || "Fehler");
+        if (data.checkout_url) window.location.href = data.checkout_url;
+      } catch (err) { document.getElementById('status').innerText = "Fehler: " + err.message; }
+    }
+  </script>
+</body>
+</html>

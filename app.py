@@ -10,11 +10,13 @@ from datetime import datetime
 import numpy as np
 import ezdxf
 import stripe
-from shapely.geometry import Polygon, Point
-from shapely.ops import triangulate, unary_union
+from shapely.geometry import Polygon, Point, box
+from shapely.affinity import rotate
+from shapely.ops import triangulate
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import Polygon as MplPolygon
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
@@ -66,37 +68,80 @@ def adresse_suchen_proxy(q: str):
         timeout=8
     )
     return resp.json()
+def hole_sonnendach_daten(lat, lon):
+    url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
+    params = {
+        "geometryType": "esriGeometryPoint",
+        "geometry": f"{lon},{lat}",
+        "sr": "4326",
+        "layers": "all:ch.bfe.solarenergie-eignung-daecher",
+        "tolerance": "8",
+        "mapExtent": f"{lon-0.001},{lat-0.001},{lon+0.001},{lat+0.001}",
+        "imageDisplay": "500,500,96",
+        "returnGeometry": "false"
+    }
+    try:
+        resp = requests.get(url_id, params=params, timeout=8).json()
+        results = resp.get("results", list())
+        if results:
+            attrs = results[0].get("attributes", dict())
+            neigung = float(attrs.get("neigung", 25.0))
+            ausrichtung = float(attrs.get("ausrichtung", 0.0))
+            azimut_kompass = (ausrichtung + 180.0) % 360.0
+            strahlung = float(attrs.get("gstrahlung", 1150.0))
+            return neigung, azimut_kompass, strahlung, True
+    except Exception:
+        pass
+    return 25.0, 180.0, 1150.0, False
+
+def platziere_solarmodule(poly, pitch, az, gefunden):
+    if gefunden and pitch > 22.0 and (az > 295.0 or az < 65.0):
+        return list()
+    nutzflaeche = poly.buffer(-0.40, join_style=2)
+    if nutzflaeche.is_empty or nutzflaeche.area < 2.2:
+        return list()
+
+    coords = list(poly.exterior.coords)[:-1]
+    best_len, winkel = -1.0, 0.0
+    for i in range(len(coords)):
+        p1, p2 = coords[i], coords[(i + 1) % len(coords)]
+        l = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+        if l > best_len:
+            best_len = l
+            winkel = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
+
+    mod_b = 1.78
+    mod_h = 1.15 * max(math.cos(math.radians(pitch)), 0.35)
+    cx, cy = nutzflaeche.centroid.x, nutzflaeche.centroid.y
+    rot_poly = rotate(nutzflaeche, -winkel, origin=(cx, cy))
+    minx, miny, maxx, maxy = rot_poly.bounds
+
+    module_polys = list()
+    y = miny + 0.05
+    while y + mod_h <= maxy:
+        x = minx + 0.05
+        while x + mod_b <= maxx:
+            m_box = box(x, y, x + mod_b - 0.03, y + mod_h - 0.03)
+            if rot_poly.contains(m_box):
+                module_polys.append(rotate(m_box, winkel, origin=(cx, cy)))
+            x += mod_b
+        y += mod_h
+    return module_polys
 def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     work_dir = os.path.join("auftraege", auftrag_id)
     os.makedirs(work_dir, exist_ok=True)
 
-    segmente = list()
-    url = "https://" + "solar.googleapis." + "com/v1/buildingInsights:findClosest"
-    for qual in ["HIGH", "MEDIUM", "LOW"]:
-        try:
-            r = requests.get(url, params={"location.latitude": daten.lat, "location.longitude": daten.lon, "requiredQuality": qual, "key": GOOGLE_API_KEY}, timeout=10)
-            if r.status_code == 200:
-                segmente = r.json().get("solarPotential", dict()).get("roofSegmentStats", list())
-                if segmente:
-                    break
-        except Exception:
-            pass
-
     m_lat = 111132.0
     m_lon = 111320.0 * math.cos(math.radians(daten.lat))
-    google_infos = list()
-    for seg in segmente:
-        c = seg.get("center", dict())
-        cx = (c.get("longitude", daten.lon) - daten.lon) * m_lon
-        cy = (c.get("latitude", daten.lat) - daten.lat) * m_lat
-        google_infos.append({"xy": np.array([cx, cy]), "pitch": float(seg.get("pitchDegrees", 25.0))})
-
     polygone = list()
+    flaechen_wgs84 = list()
+
     for fl in daten.flaechen:
         pts_m = [((pt[1] - daten.lon) * m_lon, (pt[0] - daten.lat) * m_lat) for pt in fl]
         p = Polygon(pts_m).buffer(0)
         if not p.is_empty and p.area > 0.5:
             polygone.append(p)
+            flaechen_wgs84.append((float(np.mean([pt[0] for pt in fl])), float(np.mean([pt[1] for pt in fl]))))
 
     alle_eckpunkte = [pt for p in polygone for pt in list(p.exterior.coords)[:-1]]
     for idx, p in enumerate(polygone):
@@ -113,45 +158,67 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
                         t = np.dot(np.array([ep[0]-p1[0], ep[1]-p1[1]]), seg_vec) / (seg_len**2)
                         if 0.0 < t < 1.0:
                             proj = (p1[0] + t * seg_vec[0], p1[1] + t * seg_vec[1])
-                            if math.hypot(ep[0]-proj[0], ep[1]-proj[1]) < 0.08:
+                            if math.hypot(ep[0]-proj[0], ep[1]-proj[1]) < 0.15:
                                 neu.append(ep)
         if len(neu) > len(coords):
             polygone[idx] = Polygon(neu).buffer(0)
 
-    gesamt_dach = unary_union(polygone).buffer(0)
-    aussenrand = gesamt_dach.boundary
+    punkt_z = dict()
+    roh_daten = list()
+    alle_solarmodule = list()
+    gesamt_ertrag_kwh = 0.0
 
-    flaechen_neigungen = list()
-    for poly in polygone:
-        c_xy = np.array([poly.centroid.x, poly.centroid.y])
-        if google_infos:
-            bg = min(google_infos, key=lambda g: np.linalg.norm(g["xy"] - c_xy))
-            pitch = max(bg["pitch"], 12.0)
-        else:
-            pitch = 26.0
-        flaechen_neigungen.append(pitch)
-
-    avg_pitch = float(np.mean(flaechen_neigungen)) if flaechen_neigungen else 26.0
-    tan_avg = math.tan(math.radians(min(avg_pitch, 65.0)))
-
-    dachflaechen = list()
-    for poly, pitch in zip(polygone, flaechen_neigungen):
+    for poly, (c_lat, c_lon) in zip(polygone, flaechen_wgs84):
+        pitch, az, strahlung, gefunden = hole_sonnendach_daten(c_lat, c_lon)
         coords = list(poly.exterior.coords)[:-1]
-        pts_3d = list()
-        for vx, vy in coords:
-            abstand_rand = float(aussenrand.distance(Point(vx, vy)))
-            z_val = 0.0 if abstand_rand < 0.25 else abstand_rand * tan_avg
-            pts_3d.append([vx, vy, z_val])
-        pts_3d_arr = np.array(pts_3d, dtype=float)
+        c_xy = np.array([poly.centroid.x, poly.centroid.y])
+
+        if gefunden and pitch >= 2.0:
+            dx_f, dy_f = math.sin(math.radians(az)), math.cos(math.radians(az))
+        else:
+            best_len, dx_f, dy_f = -1.0, 0.0, -1.0
+            for i in range(len(coords)):
+                p1, p2 = coords[i], coords[(i + 1) % len(coords)]
+                l = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+                if l > best_len:
+                    best_len = l
+                    nx, ny = (p2[1] - p1[1]) / l, -(p2[0] - p1[0]) / l
+                    if (c_xy[0] - p1[0]) * nx + (c_xy[1] - p1[1]) * ny > 0:
+                        nx, ny = -nx, -ny
+                    dx_f, dy_f = nx, ny
+
+        tan_p = math.tan(math.radians(min(pitch, 75.0)))
+        raw_z = [-(vx * dx_f + vy * dy_f) * tan_p for vx, vy in coords]
+        z_min_fl = min(raw_z)
+        norm_z = [z - z_min_fl for z in raw_z]
+
+        mods = platziere_solarmodule(poly, pitch, az, gefunden)
+        alle_solarmodule.extend(mods)
+        kwp_flaeche = len(mods) * 0.440
+        spez_ertrag = min(max(strahlung * 0.82, 820.0), 1180.0)
+        gesamt_ertrag_kwh += kwp_flaeche * spez_ertrag
+
+        for (vx, vy), zv in zip(coords, norm_z):
+            punkt_z.setdefault((round(vx, 1), round(vy, 1)), list()).append(zv)
+        roh_daten.append((poly, pitch, coords, norm_z))
+
+    verschweisst = {k: float(np.mean(v)) for k, v in punkt_z.items()}
+    dachflaechen = list()
+    for poly, pitch, coords, _ in roh_daten:
+        pts_3d_arr = np.array([[vx, vy, verschweisst[(round(vx, 1), round(vy, 1))]] for vx, vy in coords], dtype=float)
         wahre_fl = poly.area / max(math.cos(math.radians(pitch)), 0.2)
 
         tris = list()
+        _, _, vh = np.linalg.svd(pts_3d_arr - pts_3d_arr.mean(axis=0))
+        norm = vh[2] if vh[2][2] >= 0 else -vh[2]
+        p0 = pts_3d_arr.mean(axis=0)
         for t in triangulate(poly):
             if poly.contains(t.representative_point()):
                 t_pts = list()
                 for tx, ty in list(t.exterior.coords)[:-1]:
-                    ab_t = float(aussenrand.distance(Point(tx, ty)))
-                    tz = 0.0 if ab_t < 0.25 else ab_t * tan_avg
+                    dists = [math.hypot(tx - p[0], ty - p[1]) for p in pts_3d_arr]
+                    min_i = int(np.argmin(dists))
+                    tz = pts_3d_arr[min_i, 2] if dists[min_i] < 0.08 else p0[2] - (norm[0]*(tx - p0[0]) + norm[1]*(ty - p0[1])) / max(norm[2], 0.2)
                     t_pts.append([tx, ty, tz])
                 tris.append(np.array(t_pts, dtype=float))
 
@@ -206,6 +273,15 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
         fig.savefig(os.path.join(work_dir, name), transparent=True); plt.close(fig)
 
+    fig, ax = plt.subplots(figsize=(6.2, 5.2), dpi=220)
+    for df in dachflaechen:
+        x, y = df["poly"].exterior.xy
+        ax.fill(x, y, color="#F3F4F6", edgecolor="#333333", linewidth=1.3)
+    for mp in alle_solarmodule:
+        ax.add_patch(MplPolygon(list(mp.exterior.coords), closed=True, facecolor="#1E3A8A", edgecolor="#93C5FD", linewidth=0.7))
+    ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
+    fig.savefig(os.path.join(work_dir, "img_solar.png"), transparent=True); plt.close(fig)
+
     dach_faces = [df["pts_3d"] for df in dachflaechen]
     ap = np.vstack(dach_faces)
     x_min, x_max = float(ap[:, 0].min()), float(ap[:, 0].max())
@@ -221,21 +297,18 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         ax.set_box_aspect(span)
         ax.view_init(elev=25, azim=azim); ax.axis("off"); plt.tight_layout(pad=0)
         fig.savefig(os.path.join(work_dir, datei), transparent=True); plt.close(fig)
-
     def fmt(val, dec=2):
         return f"{val:.{dec}f}".replace(".", ",")
 
     netto = sum(d["flaeche"] for d in dachflaechen)
     hauptneigung = np.average([d["neigung"] for d in dachflaechen], weights=[d["flaeche"] for d in dachflaechen])
+    logo_html = f'<img src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:38px;">' if os.path.exists(LOGO_DATEI) else f'<div class="logo-text">{FIRMENNAME}</div>'
 
-    if os.path.exists(LOGO_DATEI):
-        b64_logo = base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")
-        logo_html = f'<img src="data:image/png;base64,{b64_logo}" style="height:38px;">'
+    if os.path.exists("vorlage.html"):
+        with open("vorlage.html", "r", encoding="utf-8") as f:
+            html = f.read()
     else:
-        logo_html = f'<div class="logo-text">{FIRMENNAME}</div>'
-
-    with open("vorlage.html", "r", encoding="utf-8") as f:
-        html = f.read()
+        html = "<html><body><h1>{{LOGO}} - {{ADRESSE}}</h1></body></html>"
 
     neig_zeilen = "".join([f"<tr><td><b>{fmt(d['neigung'], 1)}°</b></td><td><b>{fmt(d['flaeche'])}</b></td><td><b>{round((d['flaeche']/netto)*100)}%</b></td></tr>" for d in dachflaechen])
     stufen = [0, 6, 9, 11, 13, 16, 21]
@@ -256,7 +329,51 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     for k, v in ersetzungen.items():
         html = html.replace(k, v)
 
-    for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png"]:
+    anz_mod = len(alle_solarmodule)
+    kwp_gesamt = anz_mod * 0.440
+    modul_flaeche = anz_mod * 1.98
+    brutto_kosten = round((kwp_gesamt * 2150.0) / 100.0) * 100.0 if anz_mod > 0 else 0.0
+    foerderung_eiv = round((kwp_gesamt * 380.0) / 50.0) * 50.0 if anz_mod > 0 else 0.0
+    netto_kosten = max(0.0, brutto_kosten - foerderung_eiv)
+    ersparnis_jahr = round(gesamt_ertrag_kwh * 0.24)
+    amortisation = (netto_kosten / ersparnis_jahr) if ersparnis_jahr > 0 else 0.0
+
+    solar_seite = f"""
+    <div class="page">
+      <div class="red-stripe"></div>
+      <div class="header">{logo_html}<div class="page-title">Photovoltaik-Analyse &amp; Wirtschaftlichkeit</div></div>
+      <div class="card" style="text-align:center; padding:12px;">
+        <div style="font-size:10pt; font-weight:700; color:#1E3A8A; margin-bottom:6px;">Empfohlene Modulbelegung ({anz_mod} Hochleistungsmodule à 440 Wp)</div>
+        <img src="img_solar.png" style="max-height:310px; max-width:95%;">
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="card">
+          <div class="card-title">TECHNISCHE KENNZAHLEN (SONNENDACH.CH)</div>
+          <table class="data-table">
+            <tr><td>Anzahl Solarmodule (440 Wp):</td><td class="val">{anz_mod} Stk.</td></tr>
+            <tr><td>Belegte Modulfläche:</td><td class="val">{fmt(modul_flaeche)} m²</td></tr>
+            <tr><td>Installierte Anlagenleistung:</td><td class="val" style="color:#1E3A8A;">{fmt(kwp_gesamt)} kWp</td></tr>
+            <tr><td>Geschätzter Jahresertrag:</td><td class="val" style="color:#008D36;">{int(round(gesamt_ertrag_kwh)):,} kWh / Jahr</td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-title">RICHTPREIS &amp; FÖRDERUNG (SCHWEIZ)</div>
+          <table class="data-table">
+            <tr><td>Richtpreis Anlage inkl. Montage:</td><td class="val">CHF {int(brutto_kosten):,}.–</td></tr>
+            <tr><td>Abzgl. Pronovo-Einmalvergütung (EIV):</td><td class="val" style="color:#008D36;">- CHF {int(foerderung_eiv):,}.–</td></tr>
+            <tr><td><b>Netto-Investition (Richtwert):</b></td><td class="val"><b>CHF {int(netto_kosten):,}.–</b></td></tr>
+            <tr><td>Stromersparnis &amp; Vergütung / Jahr:</td><td class="val">ca. CHF {int(ersparnis_jahr):,}.– (Ø {fmt(amortisation, 1)} J.)</td></tr>
+          </table>
+        </div>
+      </div>
+      <div style="font-size:8pt; color:#666; margin-top:8px;">Hinweis: Unverbindliche Richtwerte auf Basis der amtlichen Sonnendach.ch-Daten (BFE). Gerne erstellen wir Ihnen eine exakte Offerte für Aufdach- oder Indach-Solaranlagen.</div>
+      <div class="footer"><span>{daten.adresse} | {datetime.now().strftime("%d.%m.%Y")}</span><span>Seite 9</span></div>
+    </div>
+    """.replace(",", "'")
+
+    html = html.replace("</body>", solar_seite + "\n</body>")
+
+    for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
         p_img = os.path.join(work_dir, img_name)
         if os.path.exists(p_img):
             b64 = base64.b64encode(open(p_img, "rb").read()).decode("utf-8")
@@ -274,24 +391,32 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     ]
     browser = next((p for p in kandidaten if p and os.path.exists(p)), None)
     if browser:
-        subprocess.run([browser, "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", f"--print-to-pdf={os.path.abspath(pdf_pfad)}", "--no-pdf-header-footer", os.path.abspath(html_pfad)], check=False)
+        subprocess.run([
+            browser, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
+            "--disable-gpu", "--single-process", "--no-zygote",
+            f"--print-to-pdf={os.path.abspath(pdf_pfad)}", "--no-pdf-header-footer",
+            os.path.abspath(html_pfad)
+        ], timeout=25, check=False)
 
 @app.post("/api/create-checkout")
 def create_checkout(daten: DachAuftrag):
-    auftrag_id = str(uuid.uuid4())[:8]
-    verarbeite_auftrag(auftrag_id, daten)
+    try:
+        auftrag_id = str(uuid.uuid4())[:8]
+        verarbeite_auftrag(auftrag_id, daten)
 
-    if "DEIN_STRIPE_KEY" in STRIPE_SECRET_KEY:
-        return {"checkout_url": f"{DOMAIN_URL}/download/{auftrag_id}"}
+        if "DEIN_STRIPE_KEY" in STRIPE_SECRET_KEY:
+            return {"checkout_url": f"{DOMAIN_URL}/download/{auftrag_id}"}
 
-    session = stripe.checkout.Session.create(
-        payment_method_types=["card", "twint"],
-        line_items=[{"price_data": {"currency": "chf", "product_data": {"name": f"Dachbericht & 3D-DXF ({daten.adresse})"}, "unit_amount": 500}, "quantity": 1}],
-        mode="payment",
-        success_url=f"{DOMAIN_URL}/download/{auftrag_id}",
-        cancel_url=f"{DOMAIN_URL}/"
-    )
-    return {"checkout_url": session.url}
+        session = stripe.checkout.Session.create(
+            payment_method_types=["card", "twint"],
+            line_items=[{"price_data": {"currency": "chf", "product_data": {"name": f"Dachbericht & 3D-DXF ({daten.adresse})"}, "unit_amount": 500}, "quantity": 1}],
+            mode="payment",
+            success_url=f"{DOMAIN_URL}/download/{auftrag_id}",
+            cancel_url=f"{DOMAIN_URL}/"
+        )
+        return {"checkout_url": session.url}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/download/{auftrag_id}", response_class=HTMLResponse)
 def download_seite(auftrag_id: str):
@@ -299,13 +424,13 @@ def download_seite(auftrag_id: str):
     hat_pdf = os.path.exists(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))
     hat_dxf = os.path.exists(os.path.join(work_dir, "Dachmodell_3D.dxf"))
 
-    pdf_btn = f'<p><a href="/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. 8-seitigen Dachbericht (PDF) herunterladen</a></p>' if hat_pdf else '<p style="color:#D31118;">PDF wird noch erzeugt – bitte kurz neu laden (F5) oder HTML-Bericht öffnen.</p><p><a href="/file/' + auftrag_id + '/bericht.html" target="_blank">Bericht im Browser öffnen &amp; drucken</a></p>'
+    pdf_btn = f'<p><a href="/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. Dach- &amp; Solarbericht (PDF) herunterladen</a></p>' if hat_pdf else f'<p><a href="/file/{auftrag_id}/bericht.html" target="_blank" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. Bericht öffnen &amp; als PDF speichern (Strg+P)</a></p>'
     dxf_btn = f'<p><a href="/file/{auftrag_id}/Dachmodell_3D.dxf" style="display:inline-block; background:#008D36; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">2. 3D-CAD-Modell (DXF) herunterladen</a></p>' if hat_dxf else '<p style="color:#D31118;">DXF-Datei konnte nicht erstellt werden.</p>'
 
     return f"""
     <html><body style="font-family:Arial; text-align:center; padding:50px; background:#F4F5F7;">
       <div style="background:#fff; max-width:500px; margin:auto; padding:30px; border-radius:8px; border-top:4px solid #D31118; box-shadow:0 2px 10px rgba(0,0,0,0.08);">
-        <h2>Ihr Dachbericht ist bereit!</h2>
+        <h2>Ihr Dach- &amp; Solarbericht ist bereit!</h2>
         {pdf_btn}
         {dxf_btn}
         <p style="margin-top:24px;"><a href="/" style="color:#555; font-size:13px;">&larr; Weiteres Dach berechnen</a></p>

@@ -11,7 +11,12 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LightSource
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
-def wgs84_zu_lv95(lat, lon):
+def lv95_zu_wgs84(e, n):
+    y = (e - 2600000.0) / 1000000.0
+    x = (n - 1200000.0) / 1000000.0
+    lat = (16.9023892 + 3.238272 * x - 0.270978 * (y**2) - 0.002528 * (x**2) - 0.0447 * (y**2) * x - 0.0140 * (x**3)) * 100.0 / 36.0
+    lon = (2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * (x**2) - 0.0436 * (y**3)) * 100.0 / 36.0
+    return lat - 0.000008, lon + 0.000014
     url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
     p = {"easting": lon, "northing": lat, "format": "json"}
     res = requests.get(url, params=p, timeout=6).json()

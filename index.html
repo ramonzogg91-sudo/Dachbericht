@@ -2,52 +2,54 @@
 <html lang="de-CH">
 <head>
   <meta charset="UTF-8">
-  <title>KOLLERHOLZBAU – Online Dachbericht & 3D-CAD</title>
+  <title>Koller Holzbau GmbH – Online Dachbericht &amp; 3D-CAD</title>
   <link rel="stylesheet" href="/leaflet.css" />
   <script src="/leaflet.js"></script>
   <style>
-    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; background: #F4F5F7; color: #222; }
-    .topbar { background: #fff; border-bottom: 3px solid #D31118; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
-    .brand { font-weight: 800; font-size: 18px; color: #D31118; letter-spacing: 0.5px; }
-    .container { max-width: 1100px; margin: 16px auto; padding: 0 12px; }
-    .card { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; position: relative; }
-    .search-box { position: relative; flex: 1; min-width: 260px; }
-    input[type="text"] { width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #CCC; border-radius: 6px; font-size: 15px; }
-    #vorschlaege { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid #CCC; border-top: none; border-radius: 0 0 6px 6px; z-index: 9999; max-height: 220px; overflow-y: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.12); display: none; }
-    .vorschlag-item { padding: 10px 14px; cursor: pointer; border-bottom: 1px solid #EEE; font-size: 14px; }
-    .vorschlag-item:hover { background: #FEF2F2; color: #D31118; font-weight: 600; }
-    button { background: #D31118; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; }
-    button:hover { opacity: 0.9; }
-    button.sec { background: #4B5563; }
-    button.ok { background: #008D36; font-size: 15px; padding: 11px 20px; }
-    #map { height: 520px; width: 100%; border-radius: 6px; border: 1px solid #DDD; margin-top: 12px; cursor: crosshair; background: #E5E7EB; }
-    .badge { background: #ECFDF5; color: #008D36; padding: 4px 12px; border-radius: 20px; font-weight: 700; font-size: 13px; border: 1px solid #A7F3D0; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; width: 100%; margin: 0; padding: 0; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; color: #1E293B; }
+    .topbar { height: 56px; background: #1E3A5F; border-bottom: 3px solid #64748B; padding: 0 22px; display: flex; justify-content: space-between; align-items: center; position: relative; z-index: 1001; color: #fff; }
+    .brand { font-weight: 800; font-size: 16px; letter-spacing: 0.6px; display: flex; align-items: center; gap: 10px; }
+    .brand span { color: #CBD5E1; font-weight: 400; font-size: 13px; }
+    .badge { background: rgba(255,255,255,0.14); color: #F1F5F9; padding: 5px 12px; border-radius: 20px; font-weight: 600; font-size: 12.5px; border: 1px solid rgba(255,255,255,0.25); }
+    .toolbar { position: absolute; top: 68px; left: 54px; right: 16px; z-index: 1000; background: rgba(255, 255, 255, 0.96); padding: 11px 15px; border-radius: 8px; box-shadow: 0 4px 18px rgba(15,23,42,0.18); max-width: 1180px; border-left: 4px solid #1E3A5F; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; position: relative; }
+    .search-box { position: relative; flex: 1; min-width: 250px; }
+    input[type="text"] { width: 100%; padding: 9px 12px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 14px; }
+    input[type="text"]:focus { outline: none; border-color: #1E3A5F; }
+    #vorschlaege { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid #CBD5E1; border-top: none; border-radius: 0 0 6px 6px; z-index: 9999; max-height: 220px; overflow-y: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.12); display: none; }
+    .vorschlag-item { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #F1F5F9; font-size: 14px; }
+    .vorschlag-item:hover { background: #F1F5F9; color: #1E3A5F; font-weight: 600; }
+    button { background: #2C5282; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; white-space: nowrap; }
+    button:hover { background: #1E3A5F; }
+    button.sec { background: #64748B; }
+    button.sec:hover { background: #475569; }
+    button.ok { background: #1E3A5F; font-size: 14px; padding: 10px 18px; border: 1px solid #0F172A; }
+    #status { margin-top: 6px; font-size: 12px; color: #475569; }
+    #map { height: calc(100vh - 56px); width: 100vw; cursor: crosshair; background: #E2E8F0; }
   </style>
 </head>
 <body>
   <div class="topbar">
-    <div class="brand">KOLLERHOLZBAU – DACHBERICHT GENERATOR</div>
-    <div class="badge">8-seitiges PDF + 3D-DXF – Kostenlos testen</div>
+    <div class="brand">KOLLER HOLZBAU GMBH <span>| Zimmerei &bull; Bedachungen &bull; Solartechnik</span></div>
+    <div class="badge">Architektur-Dachbericht + Solar-Analyse + 3D-DXF</div>
   </div>
-  <div class="container">
-    <div class="card">
-      <div class="row">
-        <div class="search-box">
-          <input type="text" id="adresse" autocomplete="off" placeholder="Schweizer Adresse tippen (z.B. Schlössliweg 15, 8044 Zürich)" oninput="liveVorschlaege()" onkeydown="if(event.key==='Enter') sucheAdresse()">
-          <div id="vorschlaege"></div>
-        </div>
-        <button onclick="sucheAdresse()">1. Luftbild laden</button>
-        <button class="sec" onclick="flaecheAbschliessen()">Fläche abschliessen</button>
-        <button class="sec" onclick="letzteLoeschen()">Letzte löschen</button>
-        <button class="ok" onclick="zurKasse()">2. Dachbericht & 3D-DXF erstellen</button>
+  <div class="toolbar">
+    <div class="row">
+      <div class="search-box">
+        <input type="text" id="adresse" autocomplete="off" placeholder="Schweizer Adresse tippen (z.B. Azmoos, Trübbach, Sargans, Buchs...)" oninput="liveVorschlaege()" onkeydown="if(event.key==='Enter') sucheAdresse()">
+        <div id="vorschlaege"></div>
       </div>
-      <div id="status" style="margin-top:10px; font-size:13px; color:#555;">
-        Anleitung: Adresse tippen &amp; auswählen &rarr; Dachecken anklicken (roter Magnet-Kreis fängt Ecken &amp; Kanten) &rarr; „Fläche abschliessen“ &rarr; „Dachbericht erstellen“.
-      </div>
-      <div id="map"></div>
+      <button onclick="sucheAdresse()">1. Luftbild laden</button>
+      <button class="sec" onclick="flaecheAbschliessen()">Fläche abschliessen</button>
+      <button class="sec" onclick="letzteLoeschen()">Letzte löschen</button>
+      <button class="ok" onclick="zurKasse()">2. Dachbericht &amp; 3D-DXF erstellen</button>
+    </div>
+    <div id="status">
+      Anleitung: Adresse tippen &amp; auswählen &rarr; Dachecken anklicken (Magnet-Kreis fängt Ecken &amp; Kanten) &rarr; „Fläche abschliessen“ &rarr; „Dachbericht erstellen“.
     </div>
   </div>
+  <div id="map"></div>
   <script>
     let map = null;
     let aktuellePunkte = [];
@@ -55,7 +57,7 @@
     let fertigeFlaechen = [];
     let gezeichneteLayer = [];
     let gewaehlteAdresse = "";
-    let zentrumLat = 47.3769, zentrumLon = 8.5417;
+    let zentrumLat = 47.0685, zentrumLon = 9.4832;
     let suchTimer = null;
     let snapMarker = null;
 
@@ -107,14 +109,14 @@
     }
 
     function initKarte() {
-      map = L.map('map', { maxZoom: 22 }).setView([47.3769, 8.5417], 19);
+      map = L.map('map', { maxZoom: 22 }).setView([zentrumLat, zentrumLon], 18);
       const swisstopoUrl = "https://" + "wmts.geo." + "admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg";
       L.tileLayer(swisstopoUrl, {
         maxNativeZoom: 20, maxZoom: 22, attribution: '&copy; swisstopo'
       }).addTo(map);
 
       snapMarker = L.circleMarker([0, 0], {
-        radius: 8, color: '#FF0000', weight: 2.5, fillColor: '#FFDD00', fillOpacity: 0.4, interactive: false
+        radius: 8, color: '#1E3A5F', weight: 2.5, fillColor: '#93C5FD', fillOpacity: 0.6, interactive: false
       });
 
       map.on('mousemove', function(e) {
@@ -132,7 +134,7 @@
         const res = findeFangpunkt(e.latlng);
         aktuellePunkte.push([res.latlng.lat, res.latlng.lng]);
         if (aktuelleLinie) map.removeLayer(aktuelleLinie);
-        aktuelleLinie = L.polyline(aktuellePunkte, { color: '#FFDD00', weight: 3 }).addTo(map);
+        aktuelleLinie = L.polyline(aktuellePunkte, { color: '#38BDF8', weight: 3 }).addTo(map);
       });
     }
 
@@ -200,7 +202,7 @@
     function flaecheAbschliessen() {
       if (aktuellePunkte.length < 3) { alert("Bitte mindestens 3 Ecken anklicken."); return; }
       fertigeFlaechen.push([...aktuellePunkte]);
-      const poly = L.polygon(aktuellePunkte, { color: '#00AA55', fillColor: '#00FF88', fillOpacity: 0.35 }).addTo(map);
+      const poly = L.polygon(aktuellePunkte, { color: '#1E3A5F', fillColor: '#3B82F6', fillOpacity: 0.35 }).addTo(map);
       gezeichneteLayer.push(poly);
       if (aktuelleLinie) { map.removeLayer(aktuelleLinie); aktuelleLinie = null; }
       if (snapMarker) map.removeLayer(snapMarker);
@@ -212,7 +214,7 @@
       if (aktuellePunkte.length > 0) {
         aktuellePunkte.pop();
         if (aktuelleLinie) map.removeLayer(aktuelleLinie);
-        aktuelleLinie = L.polyline(aktuellePunkte, { color: '#FFDD00', weight: 3 }).addTo(map);
+        aktuelleLinie = L.polyline(aktuellePunkte, { color: '#38BDF8', weight: 3 }).addTo(map);
       } else if (fertigeFlaechen.length > 0) {
         fertigeFlaechen.pop();
         map.removeLayer(gezeichneteLayer.pop());
@@ -222,15 +224,23 @@
     async function zurKasse() {
       if (aktuellePunkte.length >= 3) flaecheAbschliessen();
       if (fertigeFlaechen.length === 0) { alert("Bitte zuerst mindestens eine Dachfläche einzeichnen."); return; }
-      document.getElementById('status').innerText = "Berechne 3D-Dach, PDF & 3D-DXF (bitte ca. 5 Sekunden warten)...";
-      const resp = await fetch('/api/create-checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon, flaechen: fertigeFlaechen })
-      });
-      const data = await resp.json();
-      if (data.checkout_url) { window.location.href = data.checkout_url; }
-      else { alert("Fehler: " + (data.detail || "Unbekannter Fehler")); }
+      const statusEl = document.getElementById('status');
+      statusEl.innerText = "Berechne 3D-Dach, Solar-Analyse, PDF & 3D-DXF (bitte ca. 10 Sekunden warten)...";
+      try {
+        const resp = await fetch('/api/create-checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon, flaechen: fertigeFlaechen })
+        });
+        const text = await resp.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch (e) { throw new Error("Server-Antwort: " + text.substring(0, 200)); }
+        if (!resp.ok) { throw new Error(data.detail || "Serverfehler " + resp.status); }
+        if (data.checkout_url) { window.location.href = data.checkout_url; }
+      } catch (err) {
+        statusEl.innerHTML = '<b style="color:#1E3A5F;">Fehler: ' + err.message + '</b>';
+        alert("Fehler beim Erstellen: " + err.message);
+      }
     }
   </script>
 </body>

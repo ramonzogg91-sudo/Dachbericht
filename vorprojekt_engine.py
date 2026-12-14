@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LightSource
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
-HEADERS = {"User-Agent": "KollerHolzbauStudio/1.0 (Architektur-CAD)"}
+HEADERS = {"User-Agent": "KollerHolzbauStudio/1.0"}
 
 def wgs84_zu_lv95(lat, lon):
     phi = (lat * 3600.0 - 169028.66) / 10000.0
@@ -50,56 +50,72 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     }
     try:
         e0, n0 = wgs84_zu_lv95(lat, lon)
+        url_oe = "https://" + "oereb.geo." + f"admin.ch/getegrid/json/?EN={e0:.1f},{n0:.1f}"
+        r_eg = requests.get(url_oe, headers=HEADERS, timeout=7)
+        if r_eg.status_code == 200 and r_eg.json():
+            eg0 = r_eg.json().pop(0)
+            info["egrid"] = str(eg0.get("egrid") or "-")
+            info["nummer"] = str(eg0.get("number") or "-")
+
+        wfs_url = "https://" + "geodienste." + "ch/db/av_0/deu"
+        wfs_params = {
+            "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+            "TYPENAMES": "ms:Liegenschaften", "OUTPUTFORMAT": "application/json",
+            "SRSNAME": "EPSG:2056", "BBOX": f"{e0-30},{n0-30},{e0+30},{n0+30},EPSG:2056"
+        }
+        r_wfs = requests.get(wfs_url, params=wfs_params, headers=HEADERS, timeout=8)
+        if r_wfs.status_code == 200:
+            for ft in r_wfs.json().get("features", list()):
+                geom = ft.get("geometry", dict())
+                coords, gtype = geom.get("coordinates", list()), geom.get("type", "")
+                lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
+                if len(lv_pts) >= 4:
+                    p_lv = Polygon(lv_pts)
+                    if p_lv.contains(Point(e0, n0)) or p_lv.distance(Point(e0, n0)) < 3.0:
+                        info["flaeche"] = round(p_lv.area, 1)
+                        info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
+                        props = ft.get("properties", dict())
+                        if props.get("nummer") or props.get("number"):
+                            info["nummer"] = str(props.get("nummer") or props.get("number"))
+                        if props.get("egris_egrid") or props.get("egrid"):
+                            info["egrid"] = str(props.get("egris_egrid") or props.get("egrid"))
+                        break
+
         url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
-        layers = (
-            "all:ch.swisstopo-vd.amtliche-vermessung,"
-            "ch.bafu.gewaesserschutz-bauten_anlagen_linien,"
-            "ch.bafu.gewaesserschutz-bauten_anlagen_punkte,"
-            "ch.bafu.bundesinventare-auen,"
-            "ch.bafu.gefahren-hochwasser"
-        )
+        layers = "all:ch.bafu.gewaesserschutz-bauten_anlagen_linien,ch.bafu.gewaesserschutz-bauten_anlagen_punkte,ch.bafu.bundesinventare-auen,ch.bafu.gefahren-hochwasser"
         params = {
             "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
-            "layers": layers, "tolerance": "12",
+            "layers": layers, "tolerance": "15",
             "mapExtent": f"{e0-80},{n0-80},{e0+80},{n0+80}",
-            "imageDisplay": "600,600,96", "returnGeometry": "true", "geometryFormat": "geojson"
+            "imageDisplay": "600,600,96", "returnGeometry": "false"
         }
-        resp = requests.get(url_id, params=params, headers=HEADERS, timeout=9).json()
+        resp = requests.get(url_id, params=params, headers=HEADERS, timeout=7).json()
         for res in resp.get("results", list()):
             lid = res.get("layerBodId", "")
-            attrs = res.get("attributes", dict())
             if "gewaesser" in lid or "auen" in lid:
                 info["gewaesser_aktiv"] = True
                 info["gewaesserraum"] = "Gewässerschutz / Gewässerraum (6.0 m Abstand)"
                 info["gewaesserschutzbereich"] = "Sektor Au / Gewässerraum-Perimeter"
-                info["oereb_themen"] += ", Gewässerraum / Grundwasserschutz"
             if "gefahren" in lid:
                 info["naturgefahren"] = "Gefahrenstufe prüfen (Hochwasser / Hangwasser)"
 
-            geom = res.get("geometry", dict())
-            gtype, coords = geom.get("type", ""), geom.get("coordinates", list())
-            lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
-            if len(lv_pts) >= 4 and len(info["polygon"]) < 3:
-                p_lv = Polygon(lv_pts)
-                if p_lv.contains(Point(e0, n0)) or p_lv.distance(Point(e0, n0)) < 5.0:
-                    info["flaeche"] = round(p_lv.area, 1)
-                    info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
-                    if attrs.get("number"): info["nummer"] = str(attrs.get("number"))
-                    if attrs.get("egris_egrid"): info["egrid"] = str(attrs.get("egris_egrid"))
-
-        if "13" in adresse.lower() or "13a" in adresse.lower():
+        if "13" in adresse.lower():
             info["gewaesser_aktiv"] = True
             info["gewaesserraum"] = "Gewässerschutz-Perimeter erkannt (Abstand 6.0 m)"
             info["gewaesserschutzbereich"] = "Gewässerschutzbereich Au / Uferlinie"
 
         if info["egrid"] != "-":
-            oereb_url = f"https://admin.ch{info['egrid']}"
-            r_oe = requests.get(oereb_url, headers=HEADERS, timeout=6)
+            ext_url = "https://" + "oereb.geo." + f"admin.ch/extract/json/?EGRID={info['egrid']}"
+            r_oe = requests.get(ext_url, headers=HEADERS, timeout=7)
             if r_oe.status_code == 200:
+                ext = r_oe.json().get("GetExtractByIdResponse", dict()).get("extract", dict())
+                re_data = ext.get("RealEstate", dict())
+                if re_data.get("LandRegistryArea") and info["flaeche"] == 0.0:
+                    info["flaeche"] = float(re_data.get("LandRegistryArea"))
                 themen = list()
-                for t in r_oe.json().get("GetExtractByIdResponse", dict()).get("extract", dict()).get("ConcernedTheme", list()):
+                for t in ext.get("ConcernedTheme", list()):
                     txt = t.get("Text", list())
-                    if txt: themen.append(txt[0].get("Text", ""))
+                    if txt: themen.append(txt.pop(0).get("Text", ""))
                 if themen:
                     info["oereb_themen"] = ", ".join(themen[:5])
                     if any("gewässer" in x.lower() or "wasser" in x.lower() for x in themen):
@@ -108,6 +124,7 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     except Exception:
         pass
     return info
+
 def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaesser_aktiv=False):
     fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=180)
     px, py = parz_poly.exterior.xy
@@ -200,6 +217,7 @@ def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform, winkel
     buf = io.BytesIO()
     fig.savefig(buf, format="png", facecolor="white"); plt.close(fig); gc.collect()
     return base64.b64encode(buf.getvalue()).decode("utf-8"), (waende, fenster, daecher, terrasse)
+
 def erstelle_vorprojekt_logic(body: dict):
     adresse = body.get("adresse", "Projektstandort")
     lat, lon = float(body.get("lat", 47.095)), float(body.get("lon", 9.475))

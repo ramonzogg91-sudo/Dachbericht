@@ -22,7 +22,6 @@
     .vorschlag-item { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #F1F5F9; font-size: 13.5px; }
     .vorschlag-item:hover { background: #F1F5F9; color: #1E3A5F; font-weight: 600; }
     button.act { background: #2C5282; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; white-space: nowrap; }
-    button.act:hover { background: #1E3A5F; }
     button.sec { background: #64748B; color: #fff; border: none; padding: 9px 13px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; white-space: nowrap; }
     button.ok { background: #1E3A5F; color: #fff; font-size: 13.5px; padding: 10px 18px; border: 1px solid #0F172A; border-radius: 6px; font-weight: 700; cursor: pointer; white-space: nowrap; }
     .vp-panel { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #E2E8F0; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -44,7 +43,7 @@
   <div class="toolbar">
     <div class="row">
       <div class="search-box">
-        <input type="text" id="adresse" autocomplete="off" placeholder="Adresse in der Schweiz oder Liechtenstein eingeben (z.B. Azmoos, Vaduz, Sargans, Buchs...)" oninput="liveVorschlaege()" onkeydown="if(event.key==='Enter') sucheAdresse()">
+        <input type="text" id="adresse" autocomplete="off" placeholder="Adresse in der Schweiz oder Liechtenstein eingeben (z.B. Buttel 13a Oberschan, Vaduz, Sargans...)" oninput="liveVorschlaege()" onkeydown="if(event.key==='Enter') sucheAdresse()">
         <div id="vorschlaege"></div>
       </div>
       <button class="act" onclick="sucheAdresse()">Standort &amp; Parzelle laden</button>
@@ -58,7 +57,6 @@
         <button class="ok" onclick="vorprojektStarten()">Vorprojekt-Varianten &amp; 3D-DXF generieren</button>
       </span>
     </div>
-
     <div id="vp-config" class="vp-panel">
       <div class="parzelle-badge" id="parzelle-info">Parzelle: Adresse wählen zum Laden</div>
       <div class="vp-field">
@@ -87,26 +85,13 @@
         </select>
       </div>
     </div>
-
-    <div id="status">
-      Modus Dachbericht: Adresse suchen &rarr; Dachecken anklicken &rarr; „Fläche abschliessen“ &rarr; „Dachbericht erstellen“.
-    </div>
+    <div id="status">Modus Dachbericht: Adresse suchen &rarr; Dachecken anklicken &rarr; „Fläche abschliessen“ &rarr; „Dachbericht erstellen“.</div>
   </div>
   <div id="map"></div>
   <script>
-    let map = null;
-    let modus = 'dach';
-    let aktuellePunkte = [];
-    let aktuelleLinie = null;
-    let fertigeFlaechen = [];
-    let gezeichneteLayer = [];
-    let parzellenPolygon = [];
-    let parzellenLayer = null;
-    let parzellenMetadaten = { nummer: "Automatisch", flaeche: 0, land: "CH" };
-    let gewaehlteAdresse = "";
-    let zentrumLat = 47.0685, zentrumLon = 9.4832;
-    let suchTimer = null;
-    let snapMarker = null;
+    let map = null, modus = 'dach', aktuellePunkte = [], aktuelleLinie = null, fertigeFlaechen = [], gezeichneteLayer = [];
+    let parzellenPolygon = [], parzellenLayer = null, parzellenMetadaten = { nummer: "Automatisch", flaeche: 0, land: "CH" };
+    let gewaehlteAdresse = "", zentrumLat = 47.095, zentrumLon = 9.475, suchTimer = null, snapMarker = null;
 
     function setModus(m) {
       modus = m;
@@ -116,7 +101,7 @@
       document.getElementById('vp-tools').style.display = (m === 'vorprojekt') ? 'flex' : 'none';
       document.getElementById('vp-config').style.display = (m === 'vorprojekt') ? 'flex' : 'none';
       if (m === 'vorprojekt') {
-        document.getElementById('status').innerText = "Modus Vorprojekt (CH / FL): Adresse suchen – das System lädt automatisch die Kataster-Parzelle & prüft das Baureglement.";
+        document.getElementById('status').innerText = "Modus Vorprojekt (CH / FL): Adresse suchen – Kataster-Parzelle & Baureglement werden geladen.";
         if (gewaehlteAdresse) ladeParzelle(zentrumLat, zentrumLon);
       } else {
         document.getElementById('status').innerText = "Modus Dachbericht: Adresse suchen -> Dachecken anklicken -> Fläche abschliessen -> Dachbericht erstellen.";
@@ -126,8 +111,7 @@
     function punktAufSegment(p, a, b) {
       const dx = b.x - a.x, dy = b.y - a.y;
       if (dx === 0 && dy === 0) return a;
-      let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
-      t = Math.max(0, Math.min(1, t));
+      let t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
       return L.point(a.x + t * dx, a.y + t * dy);
     }
 
@@ -136,7 +120,6 @@
       const pClick = map.latLngToContainerPoint(latlng);
       const allePolys = [...fertigeFlaechen];
       if (aktuellePunkte.length > 0) allePolys.push(aktuellePunkte);
-
       for (const fl of allePolys) {
         for (const pt of fl) {
           const d = pClick.distanceTo(map.latLngToContainerPoint(pt));
@@ -144,7 +127,6 @@
         }
       }
       if (gefangen) return { latlng: best, gefangen: true };
-
       minDist = 12;
       for (const fl of fertigeFlaechen) {
         for (let i = 0; i < fl.length; i++) {
@@ -159,11 +141,9 @@
     function initKarte() {
       map = L.map('map', { maxZoom: 22 }).setView([zentrumLat, zentrumLon], 18);
       const swisstopoUrl = "https://" + "wmts.geo." + "admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg";
-      L.tileLayer(swisstopoUrl, { maxNativeZoom: 20, maxZoom: 22, attribution: '&copy; swisstopo / Geoportal' }).addTo(map);
-
-      const katasterUrl = "https://" + "wms.geo." + "admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ch.kantone.cadastralwebmap-farbe&STYLES=default&FORMAT=image/png&TRANSPARENT=true";
-      L.tileLayer.wms(katasterUrl, { layers: 'ch.kantone.cadastralwebmap-farbe', format: 'image/png', transparent: true, opacity: 0.55, maxZoom: 22 }).addTo(map);
-
+      L.tileLayer(swisstopoUrl, { maxNativeZoom: 20, maxZoom: 22, attribution: '&copy; swisstopo / Amtliche Vermessung' }).addTo(map);
+      const avUrl = "https://" + "wmts.geo." + "admin.ch/1.0.0/ch.kantone.cadastralwebmap-farbe/default/current/3857/{z}/{x}/{y}.png";
+      L.tileLayer(avUrl, { maxNativeZoom: 20, maxZoom: 22, opacity: 0.65 }).addTo(map);
       snapMarker = L.circleMarker([0, 0], { radius: 8, color: '#1E3A5F', weight: 2.5, fillColor: '#93C5FD', fillOpacity: 0.6, interactive: false });
 
       map.on('mousemove', function(e) {
@@ -178,10 +158,9 @@
         const res = findeFangpunkt(e.latlng);
         aktuellePunkte.push([res.latlng.lat, res.latlng.lng]);
         if (aktuelleLinie) map.removeLayer(aktuelleLinie);
-        aktuelleLinie = L.polyline(aktuellePunkte, { color: modus === 'vorprojekt' ? '#F59E0B' : '#38BDF8', weight: 3 }).addTo(map);
+        aktuelleLinie = L.polyline(aktuellePunkte, { color: modus === 'vorprojekt' ? '#D97706' : '#38BDF8', weight: 3 }).addTo(map);
       });
     }
-
     window.onload = initKarte;
     async function ladeParzelle(lat, lon) {
       document.getElementById('parzelle-info').innerText = "Lade Kataster-Parzelle...";
@@ -192,23 +171,19 @@
         if (data.polygon && data.polygon.length >= 3) {
           parzellenPolygon = data.polygon;
           parzellenMetadaten = { nummer: data.nummer || "Kataster", flaeche: data.flaeche || 0, land: data.land || "CH" };
-          parzellenLayer = L.polygon(parzellenPolygon, { color: '#F59E0B', weight: 3, fillColor: '#FEF3C7', fillOpacity: 0.28 }).addTo(map);
+          parzellenLayer = L.polygon(parzellenPolygon, { color: '#D97706', weight: 3, fillColor: '#FEF3C7', fillOpacity: 0.25 }).addTo(map);
           map.fitBounds(parzellenLayer.getBounds(), { padding: [80, 80] });
-          document.getElementById('parzelle-info').innerText = `Parzelle ${parzellenMetadaten.nummer} (${parzellenMetadaten.land}) • ${Math.round(parzellenMetadaten.flaeche)} m²`;
-          document.getElementById('status').innerText = "Parzelle erkannt! Wähle Bauvorhaben, Bauzone & Dachform und klicke auf „Vorprojekt-Varianten generieren“.";
-        } else {
-          document.getElementById('parzelle-info').innerText = "Parzelle: Bitte Ecken auf Karte klicken";
+          document.getElementById('parzelle-info').innerText = `Parzelle ${parzellenMetadaten.nummer} (${data.gemeinde}, ${parzellenMetadaten.land}) • ${Math.round(parzellenMetadaten.flaeche)} m²`;
+          document.getElementById('status').innerText = "Parzelle geladen! Wähle Bauvorhaben & Bauzone und klicke auf „Vorprojekt-Varianten generieren“.";
         }
-      } catch (e) {
-        document.getElementById('parzelle-info').innerText = "Parzelle: Bitte Ecken klicken";
-      }
+      } catch (e) { document.getElementById('parzelle-info').innerText = "Parzelle: Bitte Ecken klicken"; }
     }
 
     function parzelleManuellStarten() {
       if (aktuellePunkte.length >= 3) {
         parzellenPolygon = [...aktuellePunkte];
         if (parzellenLayer) map.removeLayer(parzellenLayer);
-        parzellenLayer = L.polygon(parzellenPolygon, { color: '#F59E0B', weight: 3, fillColor: '#FEF3C7', fillOpacity: 0.28 }).addTo(map);
+        parzellenLayer = L.polygon(parzellenPolygon, { color: '#D97706', weight: 3, fillColor: '#FEF3C7', fillOpacity: 0.25 }).addTo(map);
         if (aktuelleLinie) { map.removeLayer(aktuelleLinie); aktuelleLinie = null; }
         aktuellePunkte = [];
         document.getElementById('parzelle-info').innerText = "Parzelle manuell definiert (" + parzellenPolygon.length + " Ecken)";
@@ -224,7 +199,6 @@
       const q = document.getElementById('adresse').value.trim();
       const box = document.getElementById('vorschlaege');
       if (q.length < 3) { box.style.display = 'none'; return; }
-
       suchTimer = setTimeout(async () => {
         try {
           const res = await fetch('/api/suche?q=' + encodeURIComponent(q));
@@ -276,8 +250,7 @@
     function flaecheAbschliessen() {
       if (aktuellePunkte.length < 3) { alert("Bitte mindestens 3 Ecken anklicken."); return; }
       fertigeFlaechen.push([...aktuellePunkte]);
-      const poly = L.polygon(aktuellePunkte, { color: '#1E3A5F', fillColor: '#3B82F6', fillOpacity: 0.35 }).addTo(map);
-      gezeichneteLayer.push(poly);
+      gezeichneteLayer.push(L.polygon(aktuellePunkte, { color: '#1E3A5F', fillColor: '#3B82F6', fillOpacity: 0.35 }).addTo(map));
       if (aktuelleLinie) { map.removeLayer(aktuelleLinie); aktuelleLinie = null; }
       if (snapMarker) map.removeLayer(snapMarker);
       aktuellePunkte = [];
@@ -298,48 +271,36 @@
     async function zurKasse() {
       if (aktuellePunkte.length >= 3) flaecheAbschliessen();
       if (fertigeFlaechen.length === 0) { alert("Bitte zuerst mindestens eine Dachfläche einzeichnen."); return; }
-      const statusEl = document.getElementById('status');
-      statusEl.innerText = "Berechne 3D-Dach, Solar-Analyse, PDF & 3D-DXF...";
+      document.getElementById('status').innerText = "Berechne 3D-Dach, Solar-Analyse, PDF & 3D-DXF...";
       try {
         const resp = await fetch('/api/create-checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon, flaechen: fertigeFlaechen })
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || "Fehler");
         if (data.checkout_url) window.location.href = data.checkout_url;
-      } catch (err) {
-        statusEl.innerHTML = '<b style="color:#1E3A5F;">Fehler: ' + err.message + '</b>';
-      }
+      } catch (err) { document.getElementById('status').innerHTML = '<b style="color:#1E3A5F;">Fehler: ' + err.message + '</b>'; }
     }
 
     async function vorprojektStarten() {
       if (aktuellePunkte.length >= 3) parzelleManuellStarten();
       if (parzellenPolygon.length < 3) { alert("Bitte zuerst eine Adresse in CH/FL laden oder die Parzelle auf der Karte anklicken."); return; }
-      const statusEl = document.getElementById('status');
-      statusEl.innerText = "Prüfe Baureglement, berechne 3 Architektur-Varianten, 3D-Visualisierungen & 3D-DXF...";
+      document.getElementById('status').innerText = "Zeichne Raum-Grundrisse auf Parzelle, 3D-Visualisierungen & 3D-DXF...";
       try {
         const resp = await fetch('/api/vorprojekt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            adresse: gewaehlteAdresse || document.getElementById('adresse').value,
-            lat: zentrumLat, lon: zentrumLon,
-            parzelle: parzellenPolygon,
-            parzellen_nr: parzellenMetadaten.nummer,
-            land: parzellenMetadaten.land,
-            bauvorhaben: document.getElementById('vp-typ').value,
-            bauzone: document.getElementById('vp-zone').value,
+            adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon,
+            parzelle: parzellenPolygon, parzellen_nr: parzellenMetadaten.nummer, land: parzellenMetadaten.land,
+            bauvorhaben: document.getElementById('vp-typ').value, bauzone: document.getElementById('vp-zone').value,
             dachform: document.getElementById('vp-dachform').value
           })
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || "Fehler");
         if (data.checkout_url) window.location.href = data.checkout_url;
-      } catch (err) {
-        statusEl.innerHTML = '<b style="color:#1E3A5F;">Fehler: ' + err.message + '</b>';
-      }
+      } catch (err) { document.getElementById('status').innerHTML = '<b style="color:#1E3A5F;">Fehler: ' + err.message + '</b>'; }
     }
   </script>
 </body>

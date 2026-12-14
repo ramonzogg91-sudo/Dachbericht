@@ -133,9 +133,9 @@
   </main>
   <script>
     let mode = "vp", curLat = 47.09966, curLon = 9.47380, curAddr = "Wartau, SG";
-    let parzCoords = [], parzArea = 0, parzPoly = null, parzMarkers = [];
+    let parzCoords = new Array(), parzArea = 0, parzPoly = null, parzMarkers = new Array();
     let editParz = false, katasterOn = true;
-    let roofPolys = [], roofFaces = [], activePts = [], tempLine = null, drawingRoof = false;
+    let roofPolys = new Array(), roofFaces = new Array(), activePts = new Array(), tempLine = null, drawingRoof = false;
 
     const wmsUrl = "https://" + "wms.geo." + "admin.ch/";
     const map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
@@ -169,15 +169,16 @@
       if (q.length < 3) { sugBox.style.display = "none"; return; }
       timer = setTimeout(async () => {
         const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
+        const liste = res.results || new Array();
         sugBox.innerHTML = "";
-        (res.results || []).forEach(item => {
+        liste.forEach(item => {
           const a = item.attrs || {}, lbl = (a.label || "").replace(/<[^>]+>/g, "");
           const div = document.createElement("div");
           div.className = "sug-item"; div.innerText = lbl;
           div.onclick = () => { inp.value = lbl; sugBox.style.display = "none"; waehleStandort(a.lat, a.lon, lbl); };
           sugBox.appendChild(div);
         });
-        sugBox.style.display = (res.results || []).length ? "block" : "none";
+        sugBox.style.display = liste.length ? "block" : "none";
       }, 250);
     });
 
@@ -186,7 +187,7 @@
       if (!q) return;
       const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
       if (res.results && res.results.length) {
-        const a = res.results[0].attrs;
+        const first = res.results.at(0), a = first.attrs;
         waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""));
       }
     }
@@ -196,7 +197,7 @@
       map.setView([lat, lon], 19);
       document.getElementById("panel-sub").innerText = addr;
       const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr)}`).then(r => r.json());
-      parzCoords = d.polygon || []; parzArea = d.flaeche || 0;
+      parzCoords = d.polygon || new Array(); parzArea = d.flaeche || 0;
       document.getElementById("kpi-flaeche").innerText = parzArea > 0 ? parzArea + " m²" : "–";
       document.getElementById("meta-nr").innerText = d.nummer + " / " + d.egrid;
       document.getElementById("meta-ort").innerText = d.gemeinde + " (" + d.kanton + ")";
@@ -207,13 +208,13 @@
 
     function zeichneParzelle() {
       if (parzPoly) map.removeLayer(parzPoly);
-      parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = [];
+      parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = new Array();
       if (parzCoords.length < 3) return;
       parzPoly = L.polygon(parzCoords, { color: "#EA580C", weight: 2.5, fillColor: "#EA580C", fillOpacity: 0.14 }).addTo(map);
       if (editParz) {
         parzCoords.forEach((pt, idx) => {
           const mk = L.marker(pt, { draggable: true }).addTo(map);
-          mk.on("drag", e => { const p = e.target.getLatLng(); parzCoords[idx] = [p.lat, p.lng]; parzPoly.setLatLngs(parzCoords); });
+          mk.on("drag", e => { const p = e.target.getLatLng(); parzCoords.splice(idx, 1, [p.lat, p.lng]); parzPoly.setLatLngs(parzCoords); });
           parzMarkers.push(mk);
         });
       }
@@ -224,9 +225,9 @@
       const az = { W2: 0.50, W3: 0.65, WG: 0.75, K: 0.70 }[document.getElementById("sel-zone").value] || 0.50;
       document.getElementById("kpi-bgf").innerText = parzArea > 0 ? Math.round(parzArea * az) + " m²" : "– m²";
     }
-    function starteDachZeichnen() { drawingRoof = true; activePts = []; document.getElementById("btn-draw-roof").classList.add("active"); }
+    function starteDachZeichnen() { drawingRoof = true; activePts = new Array(); document.getElementById("btn-draw-roof").classList.add("active"); }
     function loescheDaecher() {
-      roofPolys.forEach(p => map.removeLayer(p)); roofPolys = []; roofFaces = []; activePts = [];
+      roofPolys.forEach(p => map.removeLayer(p)); roofPolys = new Array(); roofFaces = new Array(); activePts = new Array();
       if (tempLine) map.removeLayer(tempLine); document.getElementById("kpi-dach-anz").innerText = "0";
     }
 
@@ -234,10 +235,10 @@
       if (mode === "vp" && !editParz && !drawingRoof) { waehleStandort(e.latlng.lat, e.latlng.lng, curAddr); return; }
       if (!drawingRoof) return;
       let lat = e.latlng.lat, lon = e.latlng.lng;
-      roofFaces.forEach(f => f.forEach(pt => { if (map.distance([lat, lon], pt) < 0.85) { lat = pt[0]; lon = pt[1]; } }));
-      if (activePts.length >= 3 && map.distance([lat, lon], activePts[0]) < 1.1) {
+      roofFaces.forEach(f => f.forEach(pt => { if (map.distance([lat, lon], pt) < 0.85) { lat = pt.at(0); lon = pt.at(1); } }));
+      if (activePts.length >= 3 && map.distance([lat, lon], activePts.at(0)) < 1.1) {
         roofPolys.push(L.polygon(activePts, { color: "#09090B", weight: 2, fillColor: "#2563EB", fillOpacity: 0.25 }).addTo(map));
-        roofFaces.push([...activePts]); activePts = []; drawingRoof = false;
+        roofFaces.push(activePts.slice()); activePts = new Array(); drawingRoof = false;
         if (tempLine) map.removeLayer(tempLine); document.getElementById("btn-draw-roof").classList.remove("active");
         document.getElementById("kpi-dach-anz").innerText = roofFaces.length; return;
       }

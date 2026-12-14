@@ -143,131 +143,80 @@ def platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, fall_richtung):
             y += mod_b
         x += mod_h
     return module_grundriss
-def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
-    work_dir = os.path.join("auftraege", auftrag_id)
-    os.makedirs(work_dir, exist_ok=True)
+def hole_sonnendach_daten(lat, lon):
+    url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
+    params = {
+        "geometryType": "esriGeometryPoint",
+        "geometry": f"{lon},{lat}",
+        "sr": "4326",
+        "layers": "all:ch.bfe.solarenergie-eignung-daecher",
+        "tolerance": "8",
+        "mapExtent": f"{lon-0.001},{lat-0.001},{lon+0.001},{lat+0.001}",
+        "imageDisplay": "500,500,96",
+        "returnGeometry": "false"
+    }
+    try:
+        resp = requests.get(url_id, params=params, timeout=8).json()
+        results = resp.get("results", list())
+        if results:
+            attrs = results[0].get("attributes", dict())
+            neigung = float(attrs.get("neigung", 25.0))
+            ausrichtung = float(attrs.get("ausrichtung", 0.0))
+            azimut_kompass = (ausrichtung + 180.0) % 360.0
+            strahlung = float(attrs.get("gstrahlung", 1150.0))
+            return neigung, azimut_kompass, strahlung, True
+    except Exception:
+        pass
+    return 25.0, 180.0, 1150.0, False
 
-    m_lat = 111132.0
-    m_lon = 111320.0 * math.cos(math.radians(daten.lat))
-    polygone = list()
-    flaechen_wgs84 = list()
+def hole_swisstopo_luftbild_b64(lat, lon):
+    try:
+        conv_url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
+        c_res = requests.get(conv_url, params={"easting": lon, "northing": lat, "format": "json"}, timeout=8).json()
+        e, n = float(c_res["easting"]), float(c_res["northing"])
+        r = 24.0
+        wms = "https://" + "wms.geo." + "admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
+        img_url = f"{wms}&LAYERS=ch.swisstopo.swissimage&STYLES=default&CRS=EPSG:2056&BBOX={e-r},{n-r},{e+r},{n+r}&WIDTH=800&HEIGHT=650&FORMAT=image/jpeg"
+        resp = requests.get(img_url, timeout=10)
+        if resp.status_code == 200 and len(resp.content) > 2000:
+            return base64.b64encode(resp.content).decode("utf-8")
+    except Exception:
+        pass
+    return ""
 
-    for fl in daten.flaechen:
-        pts_m = [((pt[1] - daten.lon) * m_lon, (pt[0] - daten.lat) * m_lat) for pt in fl]
-        p = Polygon(pts_m).buffer(0)
-        if not p.is_empty and p.area > 0.5:
-            polygone.append(p)
-            flaechen_wgs84.append((float(np.mean([pt[0] for pt in fl])), float(np.mean([pt[1] for pt in fl]))))
+def platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, fall_richtung):
+    if gefunden and pitch > 22.0 and (az > 295.0 or az < 65.0):
+        return list()
 
-    alle_eckpunkte = [pt for p in polygone for pt in list(p.exterior.coords)[:-1]]
-    for idx, p in enumerate(polygone):
-        coords = list(p.exterior.coords)[:-1]
-        neu = list()
-        for i in range(len(coords)):
-            p1, p2 = coords[i], coords[(i + 1) % len(coords)]
-            neu.append(p1)
-            seg_vec = np.array([p2[0] - p1[0], p2[1] - p1[1]])
-            seg_len = np.linalg.norm(seg_vec)
-            if seg_len > 0.1:
-                for ep in alle_eckpunkte:
-                    if math.hypot(ep[0]-p1[0], ep[1]-p1[1]) > 0.05 and math.hypot(ep[0]-p2[0], ep[1]-p2[1]) > 0.05:
-                        t = np.dot(np.array([ep[0]-p1[0], ep[1]-p1[1]]), seg_vec) / (seg_len**2)
-                        if 0.0 < t < 1.0:
-                            proj = (p1[0] + t * seg_vec[0], p1[1] + t * seg_vec[1])
-                            if math.hypot(ep[0]-proj[0], ep[1]-proj[1]) < 0.15:
-                                neu.append(ep)
-        if len(neu) > len(coords):
-            polygone[idx] = Polygon(neu).buffer(0)
+    cos_p = max(math.cos(math.radians(min(pitch, 75.0))), 0.25)
+    winkel_fall = math.degrees(math.atan2(fall_richtung[1], fall_richtung[0]))
+    cx, cy = poly.centroid.x, poly.centroid.y
 
-    kanten_zaehler = dict()
-    for p in polygone:
-        c = list(p.exterior.coords)[:-1]
-        for i in range(len(c)):
-            a, b = c[i], c[(i + 1) % len(c)]
-            key = tuple(sorted([(round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1))]))
-            kanten_zaehler[key] = kanten_zaehler.get(key, 0) + 1
+    p_rot = rotate(poly, -winkel_fall, origin=(cx, cy))
+    coords_wahr = [((x - cx) / cos_p + cx, y) for x, y in list(p_rot.exterior.coords)]
+    poly_wahr = Polygon(coords_wahr).buffer(0)
 
-    ebenen = list()
-    alle_solarmodule = list()
-    gesamt_ertrag_kwh = 0.0
+    nutz_wahr = poly_wahr.buffer(-0.40, join_style=2)
+    if nutz_wahr.is_empty or nutz_wahr.area < 2.1:
+        return list()
 
-    for poly, (c_lat, c_lon) in zip(polygone, flaechen_wgs84):
-        pitch, az, strahlung, gefunden = hole_sonnendach_daten(c_lat, c_lon)
-        coords = list(poly.exterior.coords)[:-1]
-        c_xy = np.array([poly.centroid.x, poly.centroid.y])
+    mod_b = 1.77
+    mod_h = 1.15
+    minx, miny, maxx, maxy = nutz_wahr.bounds
 
-        best_trauf_len = -1.0
-        p_trauf_start = np.array(coords[0])
-        n_anstieg = np.array([0.0, 1.0])
-
-        for i in range(len(coords)):
-            a, b = coords[i], coords[(i + 1) % len(coords)]
-            key = tuple(sorted([(round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1))]))
-            if kanten_zaehler.get(key, 0) == 1:
-                l = math.hypot(b[0] - a[0], b[1] - a[1])
-                if l > best_trauf_len:
-                    best_trauf_len = l
-                    p_trauf_start = np.array(a)
-                    n_cand = np.array([-(b[1] - a[1]) / l, (b[0] - a[0]) / l])
-                    if np.dot(c_xy - p_trauf_start, n_cand) < 0:
-                        n_cand = -n_cand
-                    n_anstieg = n_cand
-
-        tan_p = math.tan(math.radians(min(max(pitch, 5.0), 75.0)))
-        ebenen.append({
-            "poly": poly, "pitch": pitch, "coords": coords,
-            "p0": p_trauf_start, "n_anstieg": n_anstieg, "tan_p": tan_p
-        })
-
-        mods = platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, n_anstieg)
-        alle_solarmodule.extend(mods)
-        kwp_flaeche = len(mods) * 0.440
-        spez_ertrag = min(max(strahlung * 0.82, 820.0), 1180.0)
-        gesamt_ertrag_kwh += kwp_flaeche * spez_ertrag
-
-    punkt_z_werte = dict()
-    for eb in ebenen:
-        for vx, vy in eb["coords"]:
-            dist_traufe = max(0.0, float(np.dot(np.array([vx, vy]) - eb["p0"], eb["n_anstieg"])))
-            z_ebene = dist_traufe * eb["tan_p"]
-            punkt_z_werte.setdefault((round(vx, 1), round(vy, 1)), list()).append(z_ebene)
-
-    verschweisst = dict()
-    for k, z_list in punkt_z_werte.items():
-        if min(z_list) < 0.15:
-            verschweisst[k] = 0.0
-        else:
-            verschweisst[k] = float(np.mean(z_list))
-
-    dachflaechen = list()
-    for eb in ebenen:
-        poly, pitch, coords = eb["poly"], eb["pitch"], eb["coords"]
-        pts_3d_arr = np.array([[vx, vy, verschweisst[(round(vx, 1), round(vy, 1))]] for vx, vy in coords], dtype=float)
-        wahre_fl = poly.area / max(math.cos(math.radians(pitch)), 0.2)
-
-        tris = list()
-        _, _, vh = np.linalg.svd(pts_3d_arr - pts_3d_arr.mean(axis=0))
-        norm = vh[2] if vh[2][2] >= 0 else -vh[2]
-        p0 = pts_3d_arr.mean(axis=0)
-        for t in triangulate(poly):
-            if poly.contains(t.representative_point()):
-                t_pts = list()
-                for tx, ty in list(t.exterior.coords)[:-1]:
-                    dists = [math.hypot(tx - p[0], ty - p[1]) for p in pts_3d_arr]
-                    min_i = int(np.argmin(dists))
-                    tz = pts_3d_arr[min_i, 2] if dists[min_i] < 0.08 else p0[2] - (norm[0]*(tx - p0[0]) + norm[1]*(ty - p0[1])) / max(norm[2], 0.2)
-                    t_pts.append([tx, ty, tz])
-                tris.append(np.array(t_pts, dtype=float))
-
-        dachflaechen.append({
-            "poly": poly, "pts_3d": pts_3d_arr, "tris_3d": tris,
-            "flaeche": wahre_fl, "neigung": pitch,
-            "zentrum": (poly.representative_point().x, poly.representative_point().y)
-        })
-
-    dachflaechen.sort(key=lambda x: x["flaeche"], reverse=True)
-    for i, df in enumerate(dachflaechen):
-        df["buchstabe"] = chr(65 + i) if i < 26 else f"F{i+1}"
+    module_grundriss = list()
+    x = minx + 0.02
+    while x + mod_h <= maxx:
+        y = miny + 0.02
+        while y + mod_b <= maxy:
+            m_wahr = box(x, y, x + mod_h - 0.02, y + mod_b - 0.02)
+            if nutz_wahr.contains(m_wahr):
+                m_proj_coords = [((mx - cx) * cos_p + cx, my) for mx, my in list(m_wahr.exterior.coords)]
+                m_grundriss = rotate(Polygon(m_proj_coords), winkel_fall, origin=(cx, cy))
+                module_grundriss.append(m_grundriss)
+            y += mod_b
+        x += mod_h
+    return module_grundriss
     dxf_pfad = os.path.join(work_dir, "Dachmodell_3D.dxf")
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 6
@@ -347,7 +296,7 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         ax = fig.add_subplot(111, projection="3d")
         ax.set_xlim(x_min-1.0, x_max+1.0); ax.set_ylim(y_min-1.0, y_max+1.0); ax.set_zlim(-0.1, z_max+0.4)
         ax.add_collection3d(Poly3DCollection(boden, facecolor="#F1F5F9", edgecolor="#CBD5E1", linewidth=0.5, alpha=0.7), autolim=False)
-        poly_col = Poly3DCollection(dach_faces, facecolor="#94A3B8", edgecolor="#1E3A5F", linewidth=1.0, shade=True, lightsource=ls)
+        poly_col = Poly3DCollection(dach_faces, facecolors=["#94A3B8"] * len(dach_faces), edgecolors="#1E3A5F", linewidths=1.0, shade=True, lightsource=ls)
         ax.add_collection3d(poly_col, autolim=False)
         ax.set_box_aspect(span)
         ax.view_init(elev=26, azim=azim); ax.axis("off"); plt.tight_layout(pad=0)

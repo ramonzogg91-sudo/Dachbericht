@@ -13,12 +13,14 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 def wgs84_zu_lv95(lat, lon):
     url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
-    res = requests.get(url, params={"easting": lon, "northing": lat, "format": "json"}, timeout=6).json()
+    p = {"easting": lon, "northing": lat, "format": "json"}
+    res = requests.get(url, params=p, timeout=6).json()
     return float(res["easting"]), float(res["northing"])
 
 def lv95_zu_wgs84(e, n):
     url = "https://" + "geodesy.geo." + "admin.ch/reframe/lv95towgs84"
-    res = requests.get(url, params={"easting": e, "northing": n, "format": "json"}, timeout=6).json()
+    p = {"easting": e, "northing": n, "format": "json"}
+    res = requests.get(url, params=p, timeout=6).json()
     return float(res["northing"]), float(res["easting"])
 
 def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
@@ -27,7 +29,8 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     land, kanton = ("FL", "FL") if ist_fl else ("CH", "SG")
     gemeinde = "Wartau"
     if adresse:
-        teile = [t.strip() for t in re.sub(r'\x3c[^\x3e]+\x3e', '', adresse).split(",") if t.strip()]
+        clean = re.sub(r'\x3c[^\x3e]+\x3e', '', adresse)
+        teile = [t.strip() for t in clean.split(",") if t.strip()]
         if teile:
             gemeinde = teile[-1]
 
@@ -35,17 +38,15 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     try:
         e0, n0 = wgs84_zu_lv95(lat, lon)
         url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
+        layers = "all:ch.kantone.cadastralwebmap-farbe,ch.swisstopo-vd.amtliche-vermessung"
         params = {
             "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
-            "layers": "all:ch.kantone.cadastralwebmap-farbe,ch.swisstopo-vd.amtliche-vermessung,ch.bafu.gewaesserschutz-bauten_anlagen_linien",
-            "tolerance": "8", "mapExtent": f"{e0-120},{n0-120},{e0+120},{n0+120}",
+            "layers": layers, "tolerance": "8",
+            "mapExtent": f"{e0-120},{n0-120},{e0+120},{n0+120}",
             "imageDisplay": "600,600,96", "returnGeometry": "true", "geometryFormat": "geojson"
         }
         resp = requests.get(url_id, params=params, timeout=8).json()
         for res in resp.get("results", list()):
-            lid = res.get("layerBodId", "")
-            if "gewaesser" in lid:
-                gewaesser = "Abstand 6.0 m"
             geom = res.get("geometry", dict())
             gtype = geom.get("type", "")
             coords = geom.get("coordinates", list())
@@ -66,7 +67,8 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
         pass
 
     if len(ring) < 3:
-        d_lat, d_lon = 13.0 / 111132.0, 15.0 / (111320.0 * math.cos(math.radians(lat)))
+        d_lat = 13.0 / 111132.0
+        d_lon = 15.0 / (111320.0 * math.cos(math.radians(lat)))
         ring = [[lat-d_lat, lon-d_lon], [lat-d_lat, lon+d_lon], [lat+d_lat, lon+d_lon], [lat+d_lat, lon-d_lon]]
         flaeche = 780.0
 
@@ -121,18 +123,21 @@ def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform):
     ax = fig.add_subplot(111, projection="3d")
     ls = LightSource(azdeg=315, altdeg=42)
     px, py = parz_poly.exterior.xy
-    ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#E4E4E7", edgecolor="#71717A", alpha=0.65), autolim=False)
+    poly_b = [np.array([[x, y, 0.0] for x, y in zip(px, py)])]
+    ax.add_collection3d(Poly3DCollection(poly_b, facecolor="#E4E4E7", edgecolor="#71717A", alpha=0.65), autolim=False)
 
     th = geschosse * 2.85
-    coords = list(geb_poly.exterior.coords)[:-1]
-    wand_faces = [np.array([[coords[i][0], coords[i][1], 0], [coords[(i+1)%len(coords)][0], coords[(i+1)%len(coords)][1], 0], [coords[(i+1)%len(coords)][0], coords[(i+1)%len(coords)][1], th], [coords[i][0], coords[i][1], th]]) for i in range(len(coords))]
+    c = list(geb_poly.exterior.coords)[:-1]
+    wand_faces = [np.array([[c[i][0], c[i][1], 0], [c[(i+1)%len(c)][0], c[(i+1)%len(c)][1], 0], [c[(i+1)%len(c)][0], c[(i+1)%len(c)][1], th], [c[i][0], c[i][1], th]]) for i in range(len(c))]
     dach_poly = geb_poly.buffer(0.65, join_style=2)
     dc = list(dach_poly.exterior.coords)[:-1]
     fh = th + 2.2
-    dach_faces = [np.array([[p[0], p[1], th + 0.35] for p in dc])] if (dachform == "flachdach" or len(dc) < 4) else [
-        np.array([[dc[0][0], dc[0][1], th], [dc[1][0], dc[1][1], th], [(dc[1][0]+dc[2][0])/2, (dc[1][1]+dc[2][1])/2, fh], [(dc[0][0]+dc[3][0])/2, (dc[0][1]+dc[3][1])/2, fh]]),
-        np.array([[dc[2][0], dc[2][1], th], [dc[3][0], dc[3][1], th], [(dc[0][0]+dc[3][0])/2, (dc[0][1]+dc[3][1])/2, fh], [(dc[1][0]+dc[2][0])/2, (dc[1][1]+dc[2][1])/2, fh]])
-    ]
+    if dachform == "flachdach" or len(dc) < 4:
+        dach_faces = [np.array([[p[0], p[1], th + 0.35] for p in dc])]
+    else:
+        f1 = np.array([[dc[0][0], dc[0][1], th], [dc[1][0], dc[1][1], th], [(dc[1][0]+dc[2][0])/2, (dc[1][1]+dc[2][1])/2, fh], [(dc[0][0]+dc[3][0])/2, (dc[0][1]+dc[3][1])/2, fh]])
+        f2 = np.array([[dc[2][0], dc[2][1], th], [dc[3][0], dc[3][1], th], [(dc[0][0]+dc[3][0])/2, (dc[0][1]+dc[3][1])/2, fh], [(dc[1][0]+dc[2][0])/2, (dc[1][1]+dc[2][1])/2, fh]])
+        dach_faces = [f1, f2]
     ax.add_collection3d(Poly3DCollection(wand_faces, facecolors=["#FAFAFA"]*len(wand_faces), edgecolors="#09090B", shade=True, lightsource=ls), autolim=False)
     ax.add_collection3d(Poly3DCollection(dach_faces, facecolors=["#27272A"]*len(dach_faces), edgecolors="#09090B", shade=True, lightsource=ls), autolim=False)
     px0, py0, px1, py1 = parz_poly.bounds
@@ -148,7 +153,8 @@ def erstelle_vorprojekt_logic(body: dict):
     dachform, bauzone = body.get("dachform", "satteldach"), body.get("bauzone", "W2")
     parz_raw = body.get("parzelle") or lade_kataster_parzelle(lat, lon, adresse)["polygon"]
 
-    reg = {"W2": (2, 0.50, 4.0, 9.5), "W3": (3, 0.65, 5.0, 12.5), "WG": (3, 0.75, 5.0, 13.0), "K": (3, 0.70, 3.5, 12.0)}.get(bauzone, (2, 0.50, 4.0, 9.5))
+    zonen = {"W2": (2, 0.50, 4.0, 9.5), "W3": (3, 0.65, 5.0, 12.5), "WG": (3, 0.75, 5.0, 13.0), "K": (3, 0.70, 3.5, 12.0)}
+    reg = zonen.get(bauzone, (2, 0.50, 4.0, 9.5))
     auftrag_id = "VP-" + str(uuid.uuid4())[:6]
     work_dir = os.path.join("auftraege", auftrag_id)
     os.makedirs(work_dir, exist_ok=True)
@@ -182,12 +188,13 @@ def erstelle_vorprojekt_logic(body: dict):
     if not baufeld.is_empty and baufeld.geom_type == "Polygon":
         msp.add_lwpolyline(list(baufeld.exterior.coords), close=True, dxfattribs={"layer": "BAUFELD_GRENZABSTAND"})
 
+    varianten = [
+        ("Variante 01 · Einfamilienhaus im Holz-Elementbau", 0.58, max(2, reg[0]-1), "5.5-Zimmer-EFH mit offener Wohnküche und Süd-Terrasse"),
+        ("Variante 02 · Mehrfamilienhaus (Max. Ausnützung)", 0.86, reg[0], "Optimale Ausnutzung der zulässigen BGF im Baufeld"),
+        ("Variante 03 · Architektur-Kubus mit Attikageschoss", 0.74, reg[0], "Moderner Holz-Hybridbau mit Attika und Loggia")
+    ]
     seiten = list()
-    for idx, (titel, faktor, gesch, beschr) in enumerate([
-        ("Variante 01 · Einfamilienhaus im Holz-Elementbau", 0.58, max(2, reg[0]-1), "5.5-Zimmer-EFH mit offener Wohnküche, Süd-Terrasse und Sitzplatz"),
-        ("Variante 02 · Mehrfamilienhaus (Max. Ausnützung)", 0.86, reg[0], "Optimale Ausnutzung der zulässigen BGF innerhalb der Grenzabstände"),
-        ("Variante 03 · Architektur-Kubus mit Attikageschoss", 0.74, reg[0], "Moderner Holz-Hybridbau mit zurückversetztem Attika und Loggia")
-    ]):
+    for idx, (titel, faktor, gesch, beschr) in enumerate(varianten):
         w, h = min(bw * math.sqrt(faktor), bw), min(bh * math.sqrt(faktor), bh)
         geb_poly = rotate(box(cx - w/2.0, cy - h/2.0, cx + w/2.0, cy + h/2.0), winkel, origin=(cx, cy))
         bgf = geb_poly.area * gesch
@@ -198,18 +205,21 @@ def erstelle_vorprojekt_logic(body: dict):
         for fc in faces:
             msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": f"VARIANTE_{idx+1}"})
 
-        seiten.append(
-            f'\x3cdiv class="page"\x3e\x3cdiv\x3e\x3cdiv class="top-bar"\x3e\x3cdiv class="brand"\x3eKOLLER HOLZBAU STUDIO\x3c/div\x3e\x3cdiv class="sub-brand"\x3eMachbarkeitsstudie | {datetime.now().strftime("%d.%m.%Y")}\x3c/div\x3e\x3c/div\x3e'
+        datum = datetime.now().strftime("%d.%m.%Y")
+        s_html = (
+            f'\x3cdiv class="page"\x3e\x3cdiv\x3e\x3cdiv class="top-bar"\x3e\x3cdiv class="brand"\x3eKOLLER HOLZBAU STUDIO\x3c/div\x3e'
+            f'\x3cdiv class="sub-brand"\x3eMachbarkeitsstudie | {datum}\x3c/div\x3e\x3c/div\x3e'
             f'\x3ch1 class="title"\x3e{titel}\x3c/h1\x3e\x3cdiv class="meta"\x3e\x3cstrong\x3eStandort:\x3c/strong\x3e {adresse} | {beschr}\x3c/div\x3e'
             f'\x3cdiv class="kpi-grid"\x3e\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{geb_poly.area:.1f} m²\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eGrundfläche EG\x3c/div\x3e\x3c/div\x3e'
             f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf:.0f} m²\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eBGF (AZ {bgf/parz_fl:.2f})\x3c/div\x3e\x3c/div\x3e'
             f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{gesch} / {reg[3]} m\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eGeschosse / Max. Höhe\x3c/div\x3e\x3c/div\x3e'
             f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3eCHF {int(kosten):,}.00\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eRichtpreis Holzbau\x3c/div\x3e\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="plan-grid"\x3e\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3eGrundriss EG auf Parzelle (inkl. Grenzabstand)\x3c/div\x3e\x3cimg src="data:image/png;base64,{gr_b64}"\x3e\x3c/div\x3e'
-            f'\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3e3D-Architektur-Visualisierung auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{v3d_b64}"\x3e\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="law-box"\x3e\x3cstrong\x3eBaureglement-Nachweis ({bauzone}):\x3c/strong\x3e Kleiner Grenzabstand {reg[2]} m und grosser Grenzabstand {reg[2]*2} m eingehalten | Zulässige Ausnützungsziffer (AZ {reg[1]}) geprüft | Gewässerschutzraum berücksichtigt | 3D-Modell für Cadwork/Dietrichs im DXF-Export bereitgestellt.\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="footer"\x3e\x3cspan\x3eKOLLER HOLZBAU GMBH | Architektur und Zimmerei\x3c/span\x3e\x3cspan\x3eVariante {idx+1} von 3\x3c/span\x3e\x3c/div\x3e\x3c/div\x3e'.replace(",", "'")
-        )
+            f'\x3cdiv class="plan-grid"\x3e\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3eGrundriss EG auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{gr_b64}"\x3e\x3c/div\x3e'
+            f'\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3e3D-Visualisierung auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{v3d_b64}"\x3e\x3c/div\x3e\x3c/div\x3e'
+            f'\x3cdiv class="law-box"\x3e\x3cstrong\x3eBaureglement ({bauzone}):\x3c/strong\x3e Grenzabstand {reg[2]} m / {reg[2]*2} m eingehalten | AZ {reg[1]} geprüft | 3D-DXF für Cadwork bereit.\x3c/div\x3e\x3c/div\x3e'
+            f'\x3cdiv class="footer"\x3e\x3cspan\x3eKOLLER HOLZBAU GMBH\x3c/span\x3e\x3cspan\x3eVariante {idx+1} von 3\x3c/span\x3e\x3c/div\x3e\x3c/div\x3e'
+        ).replace(",", "'")
+        seiten.append(s_html)
 
     doc.saveas(os.path.join(work_dir, "Vorprojekt_3D.dxf"))
     vorlage = open("vorprojekt_vorlage.html", "r", encoding="utf-8").read()

@@ -94,39 +94,39 @@ def hole_sonnendach_daten(lat, lon):
         pass
     return 25.0, 180.0, 1150.0, False
 
-def platziere_solarmodule(poly, pitch, az, gefunden):
+def platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, fall_richtung):
     if gefunden and pitch > 22.0 and (az > 295.0 or az < 65.0):
         return list()
-    nutzflaeche = poly.buffer(-0.40, join_style=2)
-    if nutzflaeche.is_empty or nutzflaeche.area < 2.2:
+
+    cos_p = max(math.cos(math.radians(min(pitch, 75.0))), 0.25)
+    winkel_fall = math.degrees(math.atan2(fall_richtung[1], fall_richtung[0]))
+    cx, cy = poly.centroid.x, poly.centroid.y
+
+    p_rot = rotate(poly, -winkel_fall, origin=(cx, cy))
+    coords_wahr = [((x - cx) / cos_p + cx, y) for x, y in list(p_rot.exterior.coords)]
+    poly_wahr = Polygon(coords_wahr).buffer(0)
+
+    nutz_wahr = poly_wahr.buffer(-0.40, join_style=2)
+    if nutz_wahr.is_empty or nutz_wahr.area < 2.1:
         return list()
 
-    coords = list(poly.exterior.coords)[:-1]
-    best_len, winkel = -1.0, 0.0
-    for i in range(len(coords)):
-        p1, p2 = coords[i], coords[(i + 1) % len(coords)]
-        l = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
-        if l > best_len:
-            best_len = l
-            winkel = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
+    mod_b = 1.77
+    mod_h = 1.15
+    minx, miny, maxx, maxy = nutz_wahr.bounds
 
-    mod_b = 1.78
-    mod_h = 1.15 * max(math.cos(math.radians(pitch)), 0.35)
-    cx, cy = nutzflaeche.centroid.x, nutzflaeche.centroid.y
-    rot_poly = rotate(nutzflaeche, -winkel, origin=(cx, cy))
-    minx, miny, maxx, maxy = rot_poly.bounds
-
-    module_polys = list()
-    y = miny + 0.05
-    while y + mod_h <= maxy:
-        x = minx + 0.05
-        while x + mod_b <= maxx:
-            m_box = box(x, y, x + mod_b - 0.03, y + mod_h - 0.03)
-            if rot_poly.contains(m_box):
-                module_polys.append(rotate(m_box, winkel, origin=(cx, cy)))
-            x += mod_b
-        y += mod_h
-    return module_polys
+    module_grundriss = list()
+    x = minx + 0.02
+    while x + mod_h <= maxx:
+        y = miny + 0.02
+        while y + mod_b <= maxy:
+            m_wahr = box(x, y, x + mod_h - 0.02, y + mod_b - 0.02)
+            if nutz_wahr.contains(m_wahr):
+                m_proj_coords = [((mx - cx) * cos_p + cx, my) for mx, my in list(m_wahr.exterior.coords)]
+                m_grundriss = rotate(Polygon(m_proj_coords), winkel_fall, origin=(cx, cy))
+                module_grundriss.append(m_grundriss)
+            y += mod_b
+        x += mod_h
+    return module_grundriss
 def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     work_dir = os.path.join("auftraege", auftrag_id)
     os.makedirs(work_dir, exist_ok=True)
@@ -163,8 +163,15 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         if len(neu) > len(coords):
             polygone[idx] = Polygon(neu).buffer(0)
 
-    punkt_z = dict()
-    roh_daten = list()
+    kanten_zaehler = dict()
+    for p in polygone:
+        c = list(p.exterior.coords)[:-1]
+        for i in range(len(c)):
+            a, b = c[i], c[(i + 1) % len(c)]
+            key = tuple(sorted([(round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1))]))
+            kanten_zaehler[key] = kanten_zaehler.get(key, 0) + 1
+
+    ebenen = list()
     alle_solarmodule = list()
     gesamt_ertrag_kwh = 0.0
 
@@ -173,38 +180,52 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         coords = list(poly.exterior.coords)[:-1]
         c_xy = np.array([poly.centroid.x, poly.centroid.y])
 
-        if gefunden and pitch >= 2.0:
-            dx_f, dy_f = math.sin(math.radians(az)), math.cos(math.radians(az))
-        else:
-            best_len, dx_f, dy_f = -1.0, 0.0, -1.0
-            for i in range(len(coords)):
-                p1, p2 = coords[i], coords[(i + 1) % len(coords)]
-                l = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
-                if l > best_len:
-                    best_len = l
-                    nx, ny = (p2[1] - p1[1]) / l, -(p2[0] - p1[0]) / l
-                    if (c_xy[0] - p1[0]) * nx + (c_xy[1] - p1[1]) * ny > 0:
-                        nx, ny = -nx, -ny
-                    dx_f, dy_f = nx, ny
+        best_trauf_len = -1.0
+        p_trauf_start = np.array(coords[0])
+        n_anstieg = np.array([0.0, 1.0])
 
-        tan_p = math.tan(math.radians(min(pitch, 75.0)))
-        raw_z = [-(vx * dx_f + vy * dy_f) * tan_p for vx, vy in coords]
-        z_min_fl = min(raw_z)
-        norm_z = [z - z_min_fl for z in raw_z]
+        for i in range(len(coords)):
+            a, b = coords[i], coords[(i + 1) % len(coords)]
+            key = tuple(sorted([(round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1))]))
+            if kanten_zaehler.get(key, 0) == 1:
+                l = math.hypot(b[0] - a[0], b[1] - a[1])
+                if l > best_trauf_len:
+                    best_trauf_len = l
+                    p_trauf_start = np.array(a)
+                    n_cand = np.array([-(b[1] - a[1]) / l, (b[0] - a[0]) / l])
+                    if np.dot(c_xy - p_trauf_start, n_cand) < 0:
+                        n_cand = -n_cand
+                    n_anstieg = n_cand
 
-        mods = platziere_solarmodule(poly, pitch, az, gefunden)
+        tan_p = math.tan(math.radians(min(max(pitch, 5.0), 75.0)))
+        ebenen.append({
+            "poly": poly, "pitch": pitch, "coords": coords,
+            "p0": p_trauf_start, "n_anstieg": n_anstieg, "tan_p": tan_p
+        })
+
+        mods = platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, n_anstieg)
         alle_solarmodule.extend(mods)
         kwp_flaeche = len(mods) * 0.440
         spez_ertrag = min(max(strahlung * 0.82, 820.0), 1180.0)
         gesamt_ertrag_kwh += kwp_flaeche * spez_ertrag
 
-        for (vx, vy), zv in zip(coords, norm_z):
-            punkt_z.setdefault((round(vx, 1), round(vy, 1)), list()).append(zv)
-        roh_daten.append((poly, pitch, coords, norm_z))
+    punkt_z_werte = dict()
+    for eb in ebenen:
+        for vx, vy in eb["coords"]:
+            dist_traufe = max(0.0, float(np.dot(np.array([vx, vy]) - eb["p0"], eb["n_anstieg"])))
+            z_ebene = dist_traufe * eb["tan_p"]
+            punkt_z_werte.setdefault((round(vx, 1), round(vy, 1)), list()).append(z_ebene)
 
-    verschweisst = {k: float(np.mean(v)) for k, v in punkt_z.items()}
+    verschweisst = dict()
+    for k, z_list in punkt_z_werte.items():
+        if min(z_list) < 0.15:
+            verschweisst[k] = 0.0
+        else:
+            verschweisst[k] = float(np.mean(z_list))
+
     dachflaechen = list()
-    for poly, pitch, coords, _ in roh_daten:
+    for eb in ebenen:
+        poly, pitch, coords = eb["poly"], eb["pitch"], eb["coords"]
         pts_3d_arr = np.array([[vx, vy, verschweisst[(round(vx, 1), round(vy, 1))]] for vx, vy in coords], dtype=float)
         wahre_fl = poly.area / max(math.cos(math.radians(pitch)), 0.2)
 
@@ -225,7 +246,8 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         dachflaechen.append({
             "poly": poly, "pts_3d": pts_3d_arr, "tris_3d": tris,
             "flaeche": wahre_fl, "neigung": pitch,
-            "zentrum": (poly.representative_point().x, poly.representative_point().y)
+            "zentrum": (poly.representative_point().x, poly.representative_point().y),
+            "zentrum_3d": pts_3d_arr.mean(axis=0)
         })
 
     dachflaechen.sort(key=lambda x: x["flaeche"], reverse=True)
@@ -241,20 +263,38 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
             msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in tri], dxfattribs={"layer": "DACH_3D"})
     doc.saveas(dxf_pfad)
 
+    # Echte geometrische Erkennung von Traufe, Ortgang, First, Grat und Kehle (Walmdach = nur Grate!)
     kanten_summen = {"Traufe": 0.0, "First": 0.0, "Ortgang": 0.0, "Grat": 0.0, "Kehle": 0.0, "Firstwandanschlussblech": 0.0}
     kanten_linien = list()
     k_dict = dict()
+
     for df in dachflaechen:
         pts = df["pts_3d"]
-        zm = float(np.mean(pts[:, 2]))
+        c3d = df["zentrum_3d"]
         for i in range(len(pts)):
             p1, p2 = pts[i], pts[(i + 1) % len(pts)]
             l = float(np.linalg.norm(p2 - p1))
             if l >= 0.15:
-                k_dict.setdefault(tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))])), list()).append((p1, p2, l, zm))
+                key = tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))]))
+                k_dict.setdefault(key, list()).append((p1, p2, l, c3d))
+
     for k, eint in k_dict.items():
-        p1, p2, l, zm = eint[0]
-        typ = ("Traufe" if abs(p2[2]-p1[2]) < 0.25 else "Ortgang") if len(eint) == 1 else ("First" if abs(p2[2]-p1[2]) < 0.25 else ("Grat" if (p1[2]+p2[2])/2.0 >= zm else "Kehle"))
+        p1, p2, l, c3d_1 = eint[0]
+        ist_horiz = abs(p2[2] - p1[2]) < 0.25
+        if len(eint) == 1:
+            typ = "Traufe" if ist_horiz else "Ortgang"
+        else:
+            if ist_horiz:
+                typ = "First"
+            else:
+                # Kantenmitte mit der Verbindungslinie der beiden angrenzenden Flächenzentren vergleichen:
+                # Liegt die Kante HÖHER als die Verbindungslinie der Zentren -> ausspringender Grat!
+                # Liegt die Kante TIEFER als die Verbindungslinie der Zentren -> einspringende Kehle!
+                c3d_2 = eint[1][3]
+                z_kante_mitte = (p1[2] + p2[2]) / 2.0
+                z_zentren_mitte = (c3d_1[2] + c3d_2[2]) / 2.0
+                typ = "Grat" if z_kante_mitte >= (z_zentren_mitte - 0.05) else "Kehle"
+
         kanten_summen[typ] += l
         kanten_linien.append((p1[:2], p2[:2], typ, l))
 

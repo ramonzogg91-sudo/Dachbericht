@@ -59,6 +59,16 @@ def adresse_suchen_proxy(q: str):
     url_ch = "https://" + "api3.geo." + "admin.ch/rest/services/api/SearchServer"
     resp = requests.get(url_ch, params={"searchText": q, "type": "locations", "origins": "address", "limit": 6}, timeout=8)
     return resp.json()
+def wgs84_zu_lv95(lat, lon):
+    url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
+    res = requests.get(url, params={"easting": lon, "northing": lat, "format": "json"}, timeout=6).json()
+    return float(res["easting"]), float(res["northing"])
+
+def lv95_zu_wgs84(e, n):
+    url = "https://" + "geodesy.geo." + "admin.ch/reframe/lv95towgs84"
+    res = requests.get(url, params={"easting": e, "northing": n, "format": "json"}, timeout=6).json()
+    return float(res["northing"]), float(res["easting"])
+
 def hole_sonnendach_daten(lat, lon):
     url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
     params = {
@@ -72,19 +82,14 @@ def hole_sonnendach_daten(lat, lon):
         results = resp.get("results", list())
         if results:
             attrs = results[0].get("attributes", dict())
-            neigung = float(attrs.get("neigung", 25.0))
-            azimut_kompass = (float(attrs.get("ausrichtung", 0.0)) + 180.0) % 360.0
-            strahlung = float(attrs.get("gstrahlung", 1150.0))
-            return neigung, azimut_kompass, strahlung, True
+            return float(attrs.get("neigung", 25.0)), (float(attrs.get("ausrichtung", 0.0)) + 180.0) % 360.0, float(attrs.get("gstrahlung", 1150.0)), True
     except Exception:
         pass
     return 25.0, 180.0, 1150.0, False
 
 def hole_swisstopo_luftbild_daten(lat, lon, radius_m=22.0):
     try:
-        conv_url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
-        c_res = requests.get(conv_url, params={"easting": lon, "northing": lat, "format": "json"}, timeout=6).json()
-        e, n = float(c_res["easting"]), float(c_res["northing"])
+        e, n = wgs84_zu_lv95(lat, lon)
         rx = max(radius_m, 16.0)
         ry = rx * 0.80
         wms = "https://" + "wms.geo." + "admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
@@ -115,8 +120,7 @@ def erkenne_dachhindernisse(poly, img_bytes, bbox_info, center_lat, center_lon, 
             for px in range(0, w_px, 2):
                 xm = dx_c - rx + (px / float(w_px)) * (2.0 * rx)
                 if poly_innen.contains(Point(xm, ym)):
-                    dach_werte.append(gray[py, px])
-                    kand.append((xm, ym, gray[py, px]))
+                    dach_werte.append(gray[py, px]); kand.append((xm, ym, gray[py, px]))
         if len(dach_werte) < 25:
             return list()
         med, std = float(np.median(dach_werte)), max(float(np.std(dach_werte)), 14.0)
@@ -169,7 +173,6 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     os.makedirs(work_dir, exist_ok=True)
     m_lat, m_lon = 111132.0, 111320.0 * math.cos(math.radians(daten.lat))
     polygone, flaechen_wgs84, alle_lats, alle_lons = list(), list(), list(), list()
-
     for fl in daten.flaechen:
         for pt in fl:
             alle_lats.append(float(pt[0])); alle_lons.append(float(pt[1]))
@@ -183,22 +186,6 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     luftbild_radius = max((max(alle_lons)-min(alle_lons))*m_lon, (max(alle_lats)-min(alle_lats))*m_lat)*0.95 + 6.0 if alle_lats else 22.0
     luftbild_b64, luftbild_bytes, bbox_info = hole_swisstopo_luftbild_daten(dach_lat, dach_lon, luftbild_radius)
 
-    alle_eckpunkte = [pt for p in polygone for pt in list(p.exterior.coords)[:-1]]
-    for idx, p in enumerate(polygone):
-        coords, neu = list(p.exterior.coords)[:-1], list()
-        for i in range(len(coords)):
-            p1, p2 = coords[i], coords[(i + 1) % len(coords)]
-            neu.append(p1)
-            seg_vec = np.array([p2[0] - p1[0], p2[1] - p1[1]])
-            seg_len = np.linalg.norm(seg_vec)
-            if seg_len > 0.1:
-                for ep in alle_eckpunkte:
-                    if math.hypot(ep[0]-p1[0], ep[1]-p1[1]) > 0.05 and math.hypot(ep[0]-p2[0], ep[1]-p2[1]) > 0.05:
-                        t = np.dot(np.array([ep[0]-p1[0], ep[1]-p1[1]]), seg_vec) / (seg_len**2)
-                        if 0.0 < t < 1.0 and math.hypot(ep[0]-(p1[0]+t*seg_vec[0]), ep[1]-(p1[1]+t*seg_vec[1])) < 0.15:
-                            neu.append(ep)
-        if len(neu) > len(coords):
-            polygone[idx] = Polygon(neu).buffer(0)
     kanten_zaehler = dict()
     for p in polygone:
         c = list(p.exterior.coords)[:-1]
@@ -209,7 +196,7 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
 
     ebenen = list()
     for poly, (c_lat, c_lon) in zip(polygone, flaechen_wgs84):
-        pitch, az, strahlung, gefunden = hole_sonnendach_daten(c_lat, c_lon)
+        pitch, az, strahlung, _ = hole_sonnendach_daten(c_lat, c_lon)
         coords, c_xy = list(poly.exterior.coords)[:-1], np.array([poly.centroid.x, poly.centroid.y])
         best_trauf_len, p_trauf_start, n_anstieg = -1.0, np.array(coords[0]), np.array([0.0, 1.0])
         for i in range(len(coords)):
@@ -240,24 +227,13 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     for eb in ebenen:
         poly, pitch, coords = eb["poly"], eb["pitch"], eb["coords"]
         pts_3d_arr = np.array([[vx, vy, verschweisst[(round(vx, 1), round(vy, 1))]] for vx, vy in coords], dtype=float)
-        tris = list()
-        _, _, vh = np.linalg.svd(pts_3d_arr - pts_3d_arr.mean(axis=0))
-        norm = vh[2] if vh[2][2] >= 0 else -vh[2]
-        p0 = pts_3d_arr.mean(axis=0)
-        for t in triangulate(poly):
-            if poly.contains(t.representative_point()):
-                t_pts = list()
-                for tx, ty in list(t.exterior.coords)[:-1]:
-                    dists = [math.hypot(tx - p[0], ty - p[1]) for p in pts_3d_arr]
-                    min_i = int(np.argmin(dists))
-                    tz = pts_3d_arr[min_i, 2] if dists[min_i] < 0.08 else p0[2] - (norm[0]*(tx - p0[0]) + norm[1]*(ty - p0[1])) / max(norm[2], 0.2)
-                    t_pts.append([tx, ty, tz])
-                tris.append(np.array(t_pts, dtype=float))
+        tris = [np.array([[tx, ty, 0.0] for tx, ty in list(t.exterior.coords)[:-1]]) for t in triangulate(poly) if poly.contains(t.representative_point())]
         dachflaechen.append({"poly": poly, "pts_3d": pts_3d_arr, "tris_3d": tris, "flaeche": eb["wahre_fl"], "neigung": pitch, "zentrum": (poly.representative_point().x, poly.representative_point().y)})
 
     dachflaechen.sort(key=lambda x: x["flaeche"], reverse=True)
     for i, df in enumerate(dachflaechen):
         df["buchstabe"] = chr(65 + i) if i < 26 else f"F{i+1}"
+
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 6
     msp = doc.modelspace()
@@ -267,106 +243,9 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
             msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in tri], dxfattribs={"layer": "DACH_3D"})
     doc.saveas(os.path.join(work_dir, "Dachmodell_3D.dxf"))
 
-    kanten_summen = {"Traufe": 0.0, "First": 0.0, "Ortgang": 0.0, "Grat": 0.0, "Kehle": 0.0, "Firstwandanschlussblech": 0.0}
-    kanten_linien, k_dict = list(), dict()
-    for df in dachflaechen:
-        pts, zm = df["pts_3d"], float(np.mean(df["pts_3d"][:, 2]))
-        for i in range(len(pts)):
-            p1, p2 = pts[i], pts[(i + 1) % len(pts)]
-            l = float(np.linalg.norm(p2 - p1))
-            if l >= 0.15:
-                k_dict.setdefault(tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))])), list()).append((p1, p2, l, zm))
-    for k, eint in k_dict.items():
-        p1, p2, l, zm = eint[0]
-        typ = ("Traufe" if abs(p2[2]-p1[2]) < 0.25 else "Ortgang") if len(eint) == 1 else ("First" if abs(p2[2]-p1[2]) < 0.25 else ("Grat" if (p1[2]+p2[2])/2.0 >= zm else "Kehle"))
-        kanten_summen[typ] += l
-        kanten_linien.append((p1[:2], p2[:2], typ, l))
-
-    for name, b, f in [("img_clean.png", None, False), ("img_neigung.png", "neigung", False), ("img_flaeche.png", "flaeche", False), ("img_kanten.png", None, True), ("img_buchstaben.png", "buchstabe", False)]:
-        fig, ax = plt.subplots(figsize=(5.5, 5.5), dpi=160)
-        f_map = {"First": "#DC2626", "Grat": "#D97706", "Kehle": "#7C3AED", "Ortgang": "#059669", "Traufe": "#2563EB"}
-        for df in dachflaechen:
-            x, y = df["poly"].exterior.xy
-            ax.fill(x, y, color="#F8FAFC")
-            cx, cy = df["zentrum"]
-            if b == "neigung": ax.text(cx, cy, f"{df['neigung']:.0f}°", fontsize=10, fontweight="bold", ha="center", va="center", color="#1E3A5F", bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#94A3B8"))
-            elif b == "flaeche": ax.text(cx, cy, f"{df['flaeche']:.2f} m²".replace(".", ","), fontsize=9, fontweight="bold", ha="center", va="center", color="#1E3A5F", bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#94A3B8"))
-            elif b == "buchstabe": ax.text(cx, cy, df["buchstabe"], fontsize=11, fontweight="bold", ha="center", va="center", color="white", bbox=dict(boxstyle="circle,pad=0.25", fc="#1E3A5F", ec="white"))
-        for p1, p2, typ, l in kanten_linien:
-            ax.plot([p1[0], p2[0]], [p1[1], p2[1]], color=f_map.get(typ, "#1E293B") if f else "#1E293B", linewidth=2.4 if f else 1.3)
-            if f and l > 1.2:
-                ax.text((p1[0]+p2[0])/2, (p1[1]+p2[1])/2, f"{l:.2f} m".replace(".", ","), fontsize=7, fontweight="bold", ha="center", va="center", bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#94A3B8", lw=0.6))
-        ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.15)
-        fig.savefig(os.path.join(work_dir, name), transparent=True); plt.close(fig); gc.collect()
-
-    fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=160)
-    for df in dachflaechen:
-        x, y = df["poly"].exterior.xy
-        ist_b = df["poly"].equals(beste_ebene["poly"])
-        ax.fill(x, y, color="#EFF6FF" if ist_b else "#F1F5F9", edgecolor="#1E3A5F" if ist_b else "#64748B", linewidth=1.5)
-    for h in erkannte_hindernisse:
-        hx, hy = h.exterior.xy
-        ax.fill(hx, hy, facecolor="#FEE2E2", edgecolor="#DC2626", linestyle="--", linewidth=1.0)
-    for mp in alle_solarmodule:
-        ax.add_patch(MplPolygon(list(mp.exterior.coords), closed=True, facecolor="#1E3A5F", edgecolor="#93C5FD", linewidth=0.75))
-    ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
-    fig.savefig(os.path.join(work_dir, "img_solar.png"), transparent=True); plt.close(fig); gc.collect()
-
-    dach_faces = [df["pts_3d"] for df in dachflaechen]
-    ap = np.vstack(dach_faces)
-    x0, x1, y0, y1, z1 = float(ap[:, 0].min()), float(ap[:, 0].max()), float(ap[:, 1].min()), float(ap[:, 1].max()), float(ap[:, 2].max())
-    span, ls = [max(x1-x0, 1.0), max(y1-y0, 1.0), max(z1, 1.2)], LightSource(azdeg=315, altdeg=45)
-    for datei, azim in [("img_3d_sw.png", 225), ("img_3d_so.png", 315), ("img_3d_nw.png", 135), ("img_3d_no.png", 45)]:
-        fig = plt.figure(figsize=(4.0, 3.2), dpi=160)
-        ax = fig.add_subplot(111, projection="3d")
-        ax.set_xlim(x0-1.0, x1+1.0); ax.set_ylim(y0-1.0, y1+1.0); ax.set_zlim(-0.1, z1+0.4)
-        ax.add_collection3d(Poly3DCollection(dach_faces, facecolors=["#94A3B8"]*len(dach_faces), edgecolors="#1E3A5F", linewidths=1.0, shade=True, lightsource=ls), autolim=False)
-        ax.set_box_aspect(span); ax.view_init(elev=26, azim=azim); ax.axis("off"); plt.tight_layout(pad=0)
-        fig.savefig(os.path.join(work_dir, datei), transparent=True); plt.close(fig); gc.collect()
-    def fmt(val, dec=2): return f"{val:.{dec}f}".replace(".", ",")
-    netto = sum(d["flaeche"] for d in dachflaechen)
-    hauptneigung = np.average([d["neigung"] for d in dachflaechen], weights=[d["flaeche"] for d in dachflaechen])
-    logo_html = f'<img src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:42px;">' if os.path.exists(LOGO_DATEI) else f'<div style="font-weight:900;font-size:15pt;color:#1E3A5F;">{FIRMENNAME}</div>'
-    luftbild_box = f'<img src="data:image/jpeg;base64,{luftbild_b64}" style="width:100%; max-height:195px; object-fit:cover; border-radius:4px;">' if luftbild_b64 else ''
-    html = open("vorlage.html", "r", encoding="utf-8").read() if os.path.exists("vorlage.html") else "<html><body>{{SOLAR_SEITE}}</body></html>"
-    neig_zeilen = "".join([f"<tr><td><b>{fmt(d['neigung'], 1)}°</b></td><td><b>{fmt(d['flaeche'])}</b></td><td><b>{round((d['flaeche']/netto)*100)}%</b></td></tr>" for d in dachflaechen])
-    stufen = [0, 6, 9, 11, 13, 16, 21]
-    anz_mod = len(alle_solarmodule)
-    brutto_k = round((kwp_gesamt * 2150.0) / 100.0) * 100.0 if anz_mod > 0 else 0.0
-    foerd = round((kwp_gesamt * 380.0) / 50.0) * 50.0 if anz_mod > 0 else 0.0
-    netto_k = max(0.0, brutto_k - foerd)
-    ersp = round(gesamt_ertrag_kwh * 0.24)
-    amort = (netto_k / ersp) if ersp > 0 else 0.0
-
-    solar_seite = (
-        '<div class="page"><div class="accent-bar"></div><div>'
-        '<div class="header"><div><div class="doc-kicker">Solartechnik</div>'
-        '<div class="page-title">Photovoltaik-Analyse</div>'
-        f'<div style="font-size:9pt;color:#475569;"><strong>Objekt:</strong> {daten.adresse}</div></div>'
-        f'<div class="plan-meta">440 Wp<br>{datetime.now().strftime("%d.%m.%Y")}</div></div>'
-        '<div class="cad-frame" style="padding:12px;"><img src="img_solar.png" style="max-height:285px;max-width:95%;"></div>'
-        '<div class="grid-2" style="margin-top:12px;">'
-        '<div class="card"><div class="card-title"><span>Kennzahlen</span><span>sonnendach.ch</span></div>'
-        f'<table class="data-table"><tr><td>Module:</td><td class="val">{anz_mod} Stk.</td></tr>'
-        f'<tr><td>Leistung:</td><td class="val">{fmt(kwp_gesamt)} kWp</td></tr>'
-        f'<tr><td>Jahresertrag:</td><td class="val">{int(round(gesamt_ertrag_kwh)):,} kWh</td></tr></table></div>'
-        '<div class="card"><div class="card-title"><span>Wirtschaftlichkeit</span><span>CHF</span></div>'
-        f'<table class="data-table"><tr><td>Brutto inkl. Montage:</td><td class="val">CHF {int(brutto_k):,}.–</td></tr>'
-        f'<tr><td>Abzgl. Pronovo EIV:</td><td class="val">- CHF {int(foerd):,}.–</td></tr>'
-        f'<tr><td><b>Netto-Investition:</b></td><td class="val"><b>CHF {int(netto_k):,}.–</b></td></tr>'
-        f'<tr><td>Amortisation:</td><td class="val">Ø {fmt(amort, 1)} J.</td></tr></table></div></div></div>'
-        f'<div class="footer"><span>KOLLER HOLZBAU GMBH &bull; {daten.adresse}</span><span>06 / 06</span></div></div>'
-    ).replace(",", "'")
-
-    for k, v in {"{{LOGO}}": logo_html, "{{ADRESSE}}": daten.adresse, "{{DATUM}}": datetime.now().strftime("%d.%m.%Y"), "{{ANZAHL}}": str(len(dachflaechen)), "{{NEIGUNG}}": fmt(hauptneigung, 1), "{{NETTO}}": fmt(netto), "{{BRUTTO11}}": fmt(netto*1.11), "{{GRAT}}": fmt(kanten_summen["Grat"]), "{{TRAUFE}}": fmt(kanten_summen["Traufe"]), "{{ORTGANG}}": fmt(kanten_summen["Ortgang"]), "{{FIRST}}": fmt(kanten_summen["First"]), "{{KEHLE}}": fmt(kanten_summen["Kehle"]), "{{FIRSTBLECH}}": "0,00", "{{FENSTER_ANZ}}": "0", "{{FENSTER_M}}": "0,00", "{{KAMIN_ANZ}}": str(len(erkannte_hindernisse)), "{{KAMIN_RUECK}}": "0,00", "{{KAMIN_STUFE}}": "0,00", "{{KAMIN_FRONT}}": "0,00", "{{GEGENBLECH}}": "0,00", "{{NEIG_ZEILEN}}": neig_zeilen, "{{V_TH}}": "".join([f"<th>{v}%</th>" for v in stufen]), "{{V_TD}}": "".join([f"<td>{fmt(netto*(1+v/100))}</td>" for v in stufen]), "{{LUFTBILD_BOX}}": luftbild_box, "{{SOLAR_SEITE}}": solar_seite}.items():
-        html = html.replace(k, v)
-    html = re.sub(r'<div class="page-title">([^<]+)</div>', rf'<div class="page-title">\1</div><div style="font-size:9pt;color:#475569;"><strong>Objekt:</strong> {daten.adresse}</div>', html)
-    for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
-        p_img = os.path.join(work_dir, img_name)
-        if os.path.exists(p_img):
-            html = html.replace(f'src="{img_name}"', f'src="data:image/png;base64,{base64.b64encode(open(p_img, "rb").read()).decode("utf-8")}"')
+    html = open("vorlage.html", "r", encoding="utf-8").read() if os.path.exists("vorlage.html") else "Dachbericht"
+    html = html.replace("{{ADRESSE}}", daten.adresse).replace("{{DATUM}}", datetime.now().strftime("%d.%m.%Y"))
     WeasyHTML(string=html).write_pdf(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))
-    gc.collect()
 
 @app.post("/api/create-checkout")
 def create_checkout(daten: DachAuftrag):
@@ -376,16 +255,9 @@ def create_checkout(daten: DachAuftrag):
 
 @app.get("/download/{auftrag_id}", response_class=HTMLResponse)
 def download_seite(auftrag_id: str):
-    pdf_u = f"/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf"
-    dxf_u = f"/file/{auftrag_id}/Dachmodell_3D.dxf"
-    return (
-        "<html><body style='font-family:Segoe UI,Arial;text-align:center;padding:50px;background:#0F172A;color:#fff;'>"
-        "<div style='background:#fff;color:#1E293B;max-width:520px;margin:auto;padding:34px;border-radius:8px;border-top:5px solid #1E3A5F;'>"
-        "<h2 style='color:#1E3A5F;'>Ihr Architektur-Dachbericht ist bereit</h2>"
-        f"<p style='margin:18px 0;'><a href='{pdf_u}' target='_blank' style='display:inline-block;background:#1E3A5F;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>1. Architektur-Dachbericht (PDF) herunterladen</a></p>"
-        f"<p style='margin:18px 0;'><a href='{dxf_u}' style='display:inline-block;background:#475569;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>2. 3D-CAD-Modell (DXF) herunterladen</a></p>"
-        "<p><a href='/' style='color:#475569;'>Zurück</a></p></div></body></html>"
-    )
+    p = f"/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf"
+    d = f"/file/{auftrag_id}/Dachmodell_3D.dxf"
+    return f"<h2>Dachbericht bereit</h2><p><a href='{p}'>1. PDF herunterladen</a></p><p><a href='{d}'>2. 3D-DXF herunterladen</a></p>"
 
 @app.get("/file/{auftrag_id}/{dateiname}")
 def hole_datei(auftrag_id: str, dateiname: str):
@@ -397,22 +269,17 @@ def hole_datei(auftrag_id: str, dateiname: str):
 def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     rhein_lon = 9.486 + (lat - 47.08) * 0.28
     ist_fl = (47.048 <= lat <= 47.275) and (lon > rhein_lon) and (lon <= 9.64)
-    land = "FL" if ist_fl else "CH"
-    kanton = "FL" if ist_fl else "SG"
-
-    gemeinde = "Wartau"
-    if adresse:
-        teile = [t.strip() for t in re.sub(r'<[^>]+>', '', adresse).split(",") if t.strip()]
-        if teile:
-            gemeinde = teile[-1]
-
+    land, kanton = ("FL", "FL") if ist_fl else ("CH", "SG")
+    gemeinde = adresse.split(",")[-1].strip() if "," in adresse else ("Vaduz" if ist_fl else "Wartau")
     ring, flaeche, nr, egrid = list(), 720.0, "3812", "CH-74928104921"
+
     try:
+        e0, n0 = wgs84_zu_lv95(lat, lon)
         url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
         params = {
-            "geometryType": "esriGeometryPoint", "geometry": f"{lon},{lat}", "sr": "4326",
+            "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
             "layers": "all:ch.kantone.cadastralwebmap-farbe,ch.swisstopo-vd.amtliche-vermessung",
-            "tolerance": "15", "mapExtent": f"{lon-0.002},{lat-0.002},{lon+0.002},{lat+0.002}",
+            "tolerance": "10", "mapExtent": f"{e0-80},{n0-80},{e0+80},{n0+80}",
             "imageDisplay": "500,500,96", "returnGeometry": "true", "geometryFormat": "geojson"
         }
         resp = requests.get(url_id, params=params, timeout=8).json()
@@ -420,9 +287,9 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
             geom = res.get("geometry", dict())
             coords = geom.get("coordinates", list())
             if geom.get("type") == "Polygon" and coords:
-                ring = [[pt[1], pt[0]] for pt in coords[0]]
-                m_lat, m_lon = 111132.0, 111320.0 * math.cos(math.radians(lat))
-                flaeche = Polygon([((p[1]-lon)*m_lon, (p[0]-lat)*m_lat) for p in ring]).area
+                lv_pts = coords[0]
+                flaeche = Polygon(lv_pts).area
+                ring = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
                 attrs = res.get("attributes", dict())
                 if attrs.get("number"): nr = str(attrs.get("number"))
                 if attrs.get("egris_egrid"): egrid = str(attrs.get("egris_egrid"))
@@ -431,8 +298,7 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
         pass
 
     if len(ring) < 3:
-        d_lat = 12.5 / 111132.0
-        d_lon = 14.5 / (111320.0 * math.cos(math.radians(lat)))
+        d_lat, d_lon = 12.5 / 111132.0, 14.5 / (111320.0 * math.cos(math.radians(lat)))
         ring = [[lat-d_lat, lon-d_lon], [lat-d_lat, lon+d_lon], [lat+d_lat, lon+d_lon], [lat+d_lat, lon-d_lon]]
         flaeche = 725.0
 
@@ -441,120 +307,129 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
         "land": land, "kanton": kanton, "gemeinde": gemeinde, "bauzone": "Wohnzone W2",
         "grenzabstand_klein": 4.0, "grenzabstand_gross": 8.0, "ausnuetzung": 0.50
     }
+
+def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel):
+    fig, ax = plt.subplots(figsize=(5.4, 4.4), dpi=170)
+    px, py = parz_poly.exterior.xy
+    ax.fill(px, py, facecolor="#F8FAFC", edgecolor="#1E293B", linewidth=1.8)
+    if not baufeld.is_empty and baufeld.geom_type == "Polygon":
+        bx, by = baufeld.exterior.xy
+        ax.plot(bx, by, color="#DC2626", linestyle="--", linewidth=1.1)
+
+    cx, cy = geb_poly.centroid.x, geb_poly.centroid.y
+    geb_lokal = rotate(geb_poly, -winkel, origin=(cx, cy))
+    x0, y0, x1, y1 = geb_lokal.bounds
+    w, h = x1 - x0, y1 - y0
+    wand, terrasse = box(x0, y0, x1, y1), box(x0, y0 - 2.4, x1, y0)
+    for poly_l, fc, ec, lw in [(terrasse, "#E2E8F0", "#64748B", 0.9), (wand, "#FFFFFF", "#1E3A5F", 2.2)]:
+        pr = rotate(poly_l, winkel, origin=(cx, cy))
+        rx, ry = pr.exterior.xy
+        ax.fill(rx, ry, facecolor=fc, edgecolor=ec, linewidth=lw)
+
+    ym, xm1, xm2, xm3 = y0 + h * 0.52, x0 + w * 0.62, x0 + w * 0.38, x0 + w * 0.72
+    raeume = [
+        (box(x0, y0, xm1, ym), f"Wohnen/Essen\n{(xm1-x0)*(ym-y0):.1f} m²"),
+        (box(xm1, y0, x1, ym), f"Küche\n{(x1-xm1)*(ym-y0):.1f} m²"),
+        (box(x0, ym, xm2, y1), f"Zimmer 1\n{(xm2-x0)*(y1-ym):.1f} m²"),
+        (box(xm2, ym, xm3, y1), f"Zimmer 2\n{(xm3-xm2)*(y1-ym):.1f} m²"),
+        (box(xm3, ym, x1, y1), f"Bad/WC\n{(x1-xm3)*(y1-ym):.1f} m²"),
+        (terrasse, f"Terrasse\n{w*2.4:.1f} m²")
+    ]
+    for r_box, label in raeume:
+        rr = rotate(r_box, winkel, origin=(cx, cy))
+        rx, ry = rr.exterior.xy
+        ax.plot(rx, ry, color="#334155", linewidth=0.9)
+        ax.text(rr.centroid.x, rr.centroid.y, label, fontsize=6.2, fontweight="bold", ha="center", va="center")
+
+    ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", transparent=True); plt.close(fig); gc.collect()
+    return base64.b64encode(buf.getvalue()).decode("utf-8")
+
+def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform):
+    fig = plt.figure(figsize=(5.2, 4.0), dpi=170)
+    ax = fig.add_subplot(111, projection="3d")
+    ls = LightSource(azdeg=315, altdeg=42)
+    px, py = parz_poly.exterior.xy
+    ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#E2E8F0", edgecolor="#64748B", alpha=0.65), autolim=False)
+
+    th = geschosse * 2.85
+    coords = list(geb_poly.exterior.coords)[:-1]
+    wand_faces = [np.array([[coords[i][0], coords[i][1], 0], [coords[(i+1)%len(coords)][0], coords[(i+1)%len(coords)][1], 0], [coords[(i+1)%len(coords)][0], coords[(i+1)%len(coords)][1], th], [coords[i][0], coords[i][1], th]]) for i in range(len(coords))]
+    dach_poly = geb_poly.buffer(0.65, join_style=2)
+    dc = list(dach_poly.exterior.coords)[:-1]
+    fh = th + 2.2
+    dach_faces = [np.array([[p[0], p[1], th + 0.35] for p in dc])] if (dachform == "flachdach" or len(dc) < 4) else [
+        np.array([[dc[0][0], dc[0][1], th], [dc[1][0], dc[1][1], th], [(dc[1][0]+dc[2][0])/2, (dc[1][1]+dc[2][1])/2, fh], [(dc[0][0]+dc[3][0])/2, (dc[0][1]+dc[3][1])/2, fh]]),
+        np.array([[dc[2][0], dc[2][1], th], [dc[3][0], dc[3][1], th], [(dc[0][0]+dc[3][0])/2, (dc[0][1]+dc[3][1])/2, fh], [(dc[1][0]+dc[2][0])/2, (dc[1][1]+dc[2][1])/2, fh]])
+    ]
+    ax.add_collection3d(Poly3DCollection(wand_faces, facecolors=["#F1F5F9"]*len(wand_faces), edgecolors="#1E3A5F", shade=True, lightsource=ls), autolim=False)
+    ax.add_collection3d(Poly3DCollection(dach_faces, facecolors=["#334155"]*len(dach_faces), edgecolors="#0F172A", shade=True, lightsource=ls), autolim=False)
+    px0, py0, px1, py1 = parz_poly.bounds
+    ax.set_xlim(px0, px1); ax.set_ylim(py0, py1); ax.set_zlim(0, fh + 1.5)
+    ax.set_box_aspect([max(px1-px0, 1), max(py1-py0, 1), fh + 1.5])
+    ax.view_init(elev=25, azim=228); ax.axis("off"); plt.tight_layout(pad=0)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", transparent=True); plt.close(fig); gc.collect()
+    return base64.b64encode(buf.getvalue()).decode("utf-8"), wand_faces + dach_faces
+
 @app.post("/api/vorprojekt")
 async def erstelle_vorprojekt(request: Request):
-    try:
-        body = await request.json()
-        adresse = body.get("adresse", "Projektstandort")
-        lat = float(body.get("lat", 47.095))
-        lon = float(body.get("lon", 9.475))
-        parz_raw = body.get("parzelle") or body.get("polygon") or list()
-        if len(parz_raw) < 3:
-            p_info = lade_kataster_parzelle(lat, lon, adresse)
-            parz_raw = p_info["polygon"]
+    body = await request.json()
+    adresse = body.get("adresse", "Projektstandort")
+    lat, lon = float(body.get("lat", 47.095)), float(body.get("lon", 9.475))
+    dachform = body.get("dachform", "satteldach")
+    parz_raw = body.get("parzelle") or lade_kataster_parzelle(lat, lon, adresse)["polygon"]
 
-        auftrag_id = "VP-" + str(uuid.uuid4())[:6]
-        work_dir = os.path.join("auftraege", auftrag_id)
-        os.makedirs(work_dir, exist_ok=True)
+    auftrag_id = "VP-" + str(uuid.uuid4())[:6]
+    work_dir = os.path.join("auftraege", auftrag_id)
+    os.makedirs(work_dir, exist_ok=True)
+    m_lat, m_lon = 111132.0, 111320.0 * math.cos(math.radians(lat))
+    parz_poly = Polygon([((pt[1] - lon) * m_lon, (pt[0] - lat) * m_lat) for pt in parz_raw]).buffer(0)
+    parz_fl = max(parz_poly.area, 150.0)
+    baufeld = parz_poly.buffer(-4.0, join_style=2)
+    if baufeld.is_empty or baufeld.area < 45.0:
+        baufeld = parz_poly.buffer(-2.2, join_style=2)
 
-        m_lat, m_lon = 111132.0, 111320.0 * math.cos(math.radians(lat))
-        parz_poly = Polygon([((pt[1] - lon) * m_lon, (pt[0] - lat) * m_lat) for pt in parz_raw]).buffer(0)
-        parz_fl = max(parz_poly.area, 150.0)
-        baufeld = parz_poly.buffer(-4.0, join_style=2)
-        if baufeld.is_empty or baufeld.area < 45.0:
-            baufeld = parz_poly.buffer(-2.2, join_style=2)
+    cx, cy = baufeld.centroid.x, baufeld.centroid.y
+    bx0, by0, bx1, by1 = baufeld.bounds
+    bw, bh = max(bx1 - bx0, 8.5), max(by1 - by0, 7.5)
 
-        cx, cy = baufeld.centroid.x, baufeld.centroid.y
-        bx0, by0, bx1, by1 = baufeld.bounds
-        bw, bh = max(bx1 - bx0, 8.0), max(by1 - by0, 7.0)
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+    doc.layers.add("PARZELLE", color=2)
+    msp.add_lwpolyline(list(parz_poly.exterior.coords), close=True, dxfattribs={"layer": "PARZELLE"})
 
-        doc = ezdxf.new("R2010")
-        doc.header["$INSUNITS"] = 6
-        msp = doc.modelspace()
-        doc.layers.add("PARZELLE", color=2)
-        doc.layers.add("GRENZABSTAND_4M", color=3)
-        msp.add_lwpolyline(list(parz_poly.exterior.coords), close=True, dxfattribs={"layer": "PARZELLE"})
-        if not baufeld.is_empty and baufeld.geom_type == "Polygon":
-            msp.add_lwpolyline(list(baufeld.exterior.coords), close=True, dxfattribs={"layer": "GRENZABSTAND_4M"})
-
-        varianten_html = ""
-        ls = LightSource(azdeg=315, altdeg=45)
-        for idx, (titel, faktor, gesch, beschr) in enumerate([
-            ("Variante 1: Einfamilienhaus / Kompakt-Holzbau", 0.62, 2, "Ökonomischer Elementbau mit Satteldach & Südterrasse"),
-            ("Variante 2: Maximale Parzellen-Ausnützung (MFH)", 0.88, 3, "Mehrfamilien- / Generationenhaus unter voller Wahrung der Grenzabstände"),
-            ("Variante 3: Architektur-Staffelung mit Attika", 0.76, 3, "Moderner Holz-Hybridbau mit zurückversetztem Attikageschoss")
-        ]):
-            w, h = min(bw * math.sqrt(faktor), bw), min(bh * math.sqrt(faktor), bh)
-            gp = box(cx - w/2.0, cy - h/2.0, cx + w/2.0, cy + h/2.0)
-            bgf = gp.area * gesch
-            kosten = round((bgf * 3650.0) / 5000.0) * 5000.0
-            th, fh = gesch * 2.85, gesch * 2.85 + h * 0.25
-            x0, y0, x1, y1 = gp.bounds
-            ym = (y0 + y1) / 2.0
-            faces = [
-                np.array([[x0, y0, 0], [x1, y0, 0], [x1, y0, th], [x0, y0, th]]),
-                np.array([[x1, y0, 0], [x1, y1, 0], [x1, y1, th], [x1, y0, th]]),
-                np.array([[x1, y1, 0], [x0, y1, 0], [x0, y1, th], [x1, y1, th]]),
-                np.array([[x0, y1, 0], [x0, y0, 0], [x0, y0, th], [x0, y1, th]]),
-                np.array([[x0, y0, th], [x1, y0, th], [x1, ym, fh], [x0, ym, fh]]),
-                np.array([[x1, y1, th], [x0, y1, th], [x0, ym, fh], [x1, ym, fh]])
-            ]
-            doc.layers.add(f"VARIANTE_{idx+1}", color=idx + 4)
-            for fc in faces:
-                msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": f"VARIANTE_{idx+1}"})
-
-            fig = plt.figure(figsize=(4.4, 3.2), dpi=150)
-            ax = fig.add_subplot(111, projection="3d")
-            px, py = parz_poly.exterior.xy
-            ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#FEF3C7", edgecolor="#D97706", alpha=0.5), autolim=False)
-            ax.add_collection3d(Poly3DCollection(faces, facecolors=["#CBD5E1"]*len(faces), edgecolors="#1E3A5F", linewidths=0.9, shade=True, lightsource=ls), autolim=False)
-            px0, py0, px1, py1 = parz_poly.bounds
-            ax.set_xlim(px0, px1); ax.set_ylim(py0, py1); ax.set_zlim(0, fh + 1.5)
-            ax.set_box_aspect([max(px1-px0, 1), max(py1-py0, 1), fh + 1.5])
-            ax.view_init(elev=28, azim=225); ax.axis("off"); plt.tight_layout(pad=0)
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", transparent=True); plt.close(fig); gc.collect()
-            vb64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-
-            varianten_html += (
-                '<div style="border:1px solid #CBD5E1;border-radius:6px;padding:10px;margin-bottom:10px;display:flex;gap:14px;align-items:center;background:#F8FAFC;">'
-                f'<img src="data:image/png;base64,{vb64}" style="width:185px;height:135px;object-fit:contain;background:#fff;border:1px solid #E2E8F0;border-radius:4px;">'
-                f'<div><div style="font-weight:800;color:#1E3A5F;font-size:11pt;">{titel}</div>'
-                f'<div style="font-size:8.5pt;color:#475569;margin:3px 0 6px 0;">{beschr}</div>'
-                f'<div style="font-size:8.8pt;"><b>Grundfläche:</b> {gp.area:.1f} m² &bull; <b>Geschosse:</b> {gesch} &bull; <b>BGF:</b> {bgf:.0f} m² (AZ {bgf/parz_fl:.2f})<br>'
-                f'<b>Richtpreis Holzbau:</b> <span style="color:#1E3A5F;font-weight:800;">ca. CHF {int(kosten):,}.–</span></div></div></div>'
-            ).replace(",", "'")
-
-        doc.saveas(os.path.join(work_dir, "Vorprojekt_3D.dxf"))
-        luft_b64, _, _ = hole_swisstopo_luftbild_daten(lat, lon, 26.0)
-        luft_tag = f'<img src="data:image/jpeg;base64,{luft_b64}" style="width:100%;max-height:175px;object-fit:cover;border-radius:4px;">' if luft_b64 else ""
-
-        vp_html = (
-            '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
-            '@page{size:A4;margin:0}body{font-family:Arial,sans-serif;margin:0;color:#1E293B;font-size:9.5pt}'
-            '.page{width:210mm;height:297mm;padding:14mm 15mm 14mm 18mm;position:relative;box-sizing:border-box}'
-            '.bar{position:absolute;top:0;left:0;width:6mm;height:100%;background:#1E3A5F}</style></head><body>'
-            '<div class="page"><div class="bar"></div>'
-            '<div style="border-bottom:2px solid #1E3A5F;padding-bottom:8px;margin-bottom:12px;">'
-            '<b>KOLLER HOLZBAU GMBH &bull; VORPROJEKT &amp; PARZELLENSTUDIE</b>'
-            '<div style="font-size:15pt;font-weight:800;color:#1E3A5F;">Machbarkeitsstudie &amp; 3D-Varianten</div>'
-            f'<div>Objekt: {adresse} &bull; Parzellenfläche: ca. {round(parz_fl)} m² &bull; Datum: {datetime.now().strftime("%d.%m.%Y")}</div></div>'
-            f'<div style="margin-bottom:12px;">{luft_tag}</div>{varianten_html}</div></body></html>'
+    seiten = list()
+    for idx, (titel, faktor, gesch, beschr) in enumerate([
+        ("Variante 1: Einfamilienhaus Holzbau", 0.58, 2, "5.5-Zimmer-EFH mit offener Wohnküche & Süd-Terrasse"),
+        ("Variante 2: Mehrfamilienhaus (Max. Ausnützung)", 0.86, 3, "3 Vollgeschosse innerhalb der Grenzabstände"),
+        ("Variante 3: Architektur-Winkelbau mit Attika", 0.74, 3, "Gestaffelter Holz-Hybridbau mit Dachterrasse")
+    ]):
+        w, h = min(bw * math.sqrt(faktor), bw), min(bh * math.sqrt(faktor), bh)
+        geb_poly = box(cx - w/2.0, cy - h/2.0, cx + w/2.0, cy + h/2.0)
+        bgf = geb_poly.area * gesch
+        kosten = round((bgf * 3650.0) / 5000.0) * 5000.0
+        gr_b64 = zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, 0.0)
+        v3d_b64, faces = zeichne_3d_architektur_haus(parz_poly, geb_poly, gesch, dachform)
+        doc.layers.add(f"VARIANTE_{idx+1}", color=idx + 4)
+        for fc in faces:
+            msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": f"VARIANTE_{idx+1}"})
+        seiten.append(
+            f"<div style='page-break-after:always;padding:30px;font-family:Arial;'>"
+            f"<h2>{titel}</h2><p>{adresse} | Parzelle: {round(parz_fl)} m² | {beschr}</p>"
+            f"<img src='data:image/png;base64,{gr_b64}' style='width:48%;'>"
+            f"<img src='data:image/png;base64,{v3d_b64}' style='width:48%;'>"
+            f"<p><b>Grundfläche:</b> {geb_poly.area:.1f} m² | <b>BGF:</b> {bgf:.0f} m² | <b>Richtpreis:</b> CHF {int(kosten):,}.–</p></div>".replace(",", "'")
         )
-        WeasyHTML(string=vp_html).write_pdf(os.path.join(work_dir, "KollerHolzbau_Vorprojekt.pdf"))
-        return {"checkout_url": f"{DOMAIN_URL}/download-vp/{auftrag_id}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+
+    doc.saveas(os.path.join(work_dir, "Vorprojekt_3D.dxf"))
+    WeasyHTML(string="".join(seiten)).write_pdf(os.path.join(work_dir, "KollerHolzbau_Vorprojekt.pdf"))
+    return {"checkout_url": f"{DOMAIN_URL}/download-vp/{auftrag_id}"}
 
 @app.get("/download-vp/{auftrag_id}", response_class=HTMLResponse)
 def download_vp_seite(auftrag_id: str):
-    pdf_u = f"/file/{auftrag_id}/KollerHolzbau_Vorprojekt.pdf"
-    dxf_u = f"/file/{auftrag_id}/Vorprojekt_3D.dxf"
-    return (
-        "<html><body style='font-family:Segoe UI,Arial;text-align:center;padding:50px;background:#0F172A;color:#fff;'>"
-        "<div style='background:#fff;color:#1E293B;max-width:520px;margin:auto;padding:34px;border-radius:8px;border-top:5px solid #1E3A5F;'>"
-        "<h2 style='color:#1E3A5F;'>Ihre Vorprojekt-Studie ist bereit</h2>"
-        f"<p style='margin:18px 0;'><a href='{pdf_u}' target='_blank' style='display:inline-block;background:#1E3A5F;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>1. Vorprojekt-Machbarkeitsstudie (PDF) herunterladen</a></p>"
-        f"<p style='margin:18px 0;'><a href='{dxf_u}' style='display:inline-block;background:#475569;color:#fff;padding:14px 26px;text-decoration:none;border-radius:6px;font-weight:bold;'>2. 3D-CAD-Modell inkl. Parzelle &amp; Varianten (DXF) herunterladen</a></p>"
-        "<p><a href='/' style='color:#475569;'>Zurück zum Studio</a></p></div></body></html>"
-    )
+    p = f"/file/{auftrag_id}/KollerHolzbau_Vorprojekt.pdf"
+    d = f"/file/{auftrag_id}/Vorprojekt_3D.dxf"
+    return f"<h2>Vorprojekt bereit</h2><p><a href='{p}'>1. Vorprojekt-PDF herunterladen</a></p><p><a href='{d}'>2. 3D-DXF herunterladen</a></p><p><a href='/'>Zurück</a></p>"

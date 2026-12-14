@@ -33,41 +33,66 @@
     #map { height: calc(100vh - 58px); width: 100vw; cursor: crosshair; background: #E2E8F0; }
   </style>
 </head>
-<!DOCTYPE html>
-<html lang="de-CH">
-<head>
-  <meta charset="UTF-8">
-  <title>Koller Holzbau GmbH – Architektur &amp; Machbarkeits-Studio (CH / FL)</title>
-  <link rel="stylesheet" href="/leaflet.css" />
-  <script src="/leaflet.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-    html, body { height: 100%; width: 100%; margin: 0; padding: 0; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; color: #1E293B; }
-    .topbar { height: 58px; background: #1E3A5F; border-bottom: 3px solid #64748B; padding: 0 22px; display: flex; justify-content: space-between; align-items: center; position: relative; z-index: 1001; color: #fff; }
-    .brand { font-weight: 800; font-size: 16px; letter-spacing: 0.6px; display: flex; align-items: center; gap: 10px; }
-    .brand span { color: #CBD5E1; font-weight: 400; font-size: 12.5px; }
-    .mode-switch { display: flex; background: rgba(15,23,42,0.45); padding: 4px; border-radius: 8px; gap: 4px; border: 1px solid rgba(255,255,255,0.18); }
-    .mode-btn { background: transparent; color: #CBD5E1; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
-    .mode-btn.active { background: #fff; color: #1E3A5F; box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
-    .toolbar { position: absolute; top: 70px; left: 54px; right: 16px; z-index: 1000; background: rgba(255, 255, 255, 0.97); padding: 12px 16px; border-radius: 8px; box-shadow: 0 6px 22px rgba(15,23,42,0.22); max-width: 1240px; border-left: 4px solid #1E3A5F; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; position: relative; }
-    .search-box { position: relative; flex: 1; min-width: 260px; }
-    input[type="text"], select { width: 100%; padding: 9px 12px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 13.5px; background: #fff; color: #1E293B; }
-    #vorschlaege { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid #CBD5E1; border-top: none; border-radius: 0 0 6px 6px; z-index: 9999; max-height: 220px; overflow-y: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.12); display: none; }
-    .vorschlag-item { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #F1F5F9; font-size: 13.5px; }
-    .vorschlag-item:hover { background: #F1F5F9; color: #1E3A5F; font-weight: 600; }
-    button.act { background: #2C5282; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; white-space: nowrap; }
-    button.act:hover { background: #1E3A5F; }
-    button.sec { background: #64748B; color: #fff; border: none; padding: 9px 13px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; white-space: nowrap; }
-    button.ok { background: #1E3A5F; color: #fff; font-size: 13.5px; padding: 10px 18px; border: 1px solid #0F172A; border-radius: 6px; font-weight: 700; cursor: pointer; white-space: nowrap; }
-    .vp-panel { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #E2E8F0; gap: 10px; flex-wrap: wrap; align-items: center; }
-    .vp-field { min-width: 170px; flex: 1; }
-    .vp-field label { display: block; font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 3px; }
-    .parzelle-badge { background: #EFF6FF; border: 1px solid #93C5FD; color: #1E3A5F; padding: 6px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 700; }
-    #status { margin-top: 7px; font-size: 12px; color: #475569; }
-    #map { height: calc(100vh - 58px); width: 100vw; cursor: crosshair; background: #E2E8F0; }
-  </style>
-</head>
+<body>
+  <div class="topbar">
+    <div class="brand">KOLLER HOLZBAU GMBH <span>| Architektur &bull; Zimmerei &bull; Machbarkeits-Studio (CH / FL)</span></div>
+    <div class="mode-switch">
+      <button id="btn-mode-dach" class="mode-btn active" onclick="setModus('dach')">1. Dach- &amp; Solarbericht</button>
+      <button id="btn-mode-vp" class="mode-btn" onclick="setModus('vorprojekt')">2. Vorprojekt &amp; Parzellen-Studie (CH / FL)</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <div class="row">
+      <div class="search-box">
+        <input type="text" id="adresse" autocomplete="off" placeholder="Adresse in der Schweiz oder Liechtenstein eingeben (z.B. Azmoos, Vaduz, Sargans, Buchs...)" oninput="liveVorschlaege()" onkeydown="if(event.key==='Enter') sucheAdresse()">
+        <div id="vorschlaege"></div>
+      </div>
+      <button class="act" onclick="sucheAdresse()">Standort &amp; Parzelle laden</button>
+      <span id="dach-tools" style="display:flex; gap:8px;">
+        <button class="sec" onclick="flaecheAbschliessen()">Fläche abschliessen</button>
+        <button class="sec" onclick="letzteLoeschen()">Letzte löschen</button>
+        <button class="ok" onclick="zurKasse()">Dachbericht &amp; 3D-DXF erstellen</button>
+      </span>
+      <span id="vp-tools" style="display:none; gap:8px;">
+        <button class="sec" onclick="parzelleManuellStarten()">Parzelle manuell anpassen</button>
+        <button class="ok" onclick="vorprojektStarten()">Vorprojekt-Varianten &amp; 3D-DXF generieren</button>
+      </span>
+    </div>
+
+    <div id="vp-config" class="vp-panel">
+      <div class="parzelle-badge" id="parzelle-info">Parzelle: Adresse wählen zum Laden</div>
+      <div class="vp-field">
+        <label>Bauvorhaben</label>
+        <select id="vp-typ">
+          <option value="neubau">Holz-Neubau (Optimale Ausnutzung)</option>
+          <option value="aufstockung">Aufstockung / Dachausbau Bestand</option>
+          <option value="umbau">Umbau &amp; Erweiterung (Anbau)</option>
+        </select>
+      </div>
+      <div class="vp-field">
+        <label>Bauzone / Baureglement</label>
+        <select id="vp-zone">
+          <option value="W2">Wohnzone W2 (2 Vollgeschosse, AZ 0.50)</option>
+          <option value="W3">Wohnzone W3 (3 Vollgeschosse, AZ 0.65)</option>
+          <option value="WG">Wohn-/Gewerbezone WG3 (AZ 0.75)</option>
+          <option value="K">Kern- / Dorfzone (Steildach, AZ 0.70)</option>
+        </select>
+      </div>
+      <div class="vp-field">
+        <label>Dachform Vorprojekt</label>
+        <select id="vp-dachform">
+          <option value="satteldach">Klassisches Satteldach (28°)</option>
+          <option value="walmdach">Architektur-Walmdach (24°)</option>
+          <option value="flachdach">Flachdach / Attikageschoss (3°)</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="status">
+      Modus Dachbericht: Adresse suchen &rarr; Dachecken anklicken &rarr; „Fläche abschliessen“ &rarr; „Dachbericht erstellen“.
+    </div>
+  </div>
+  <div id="map"></div>
   <script>
     let map = null;
     let modus = 'dach';

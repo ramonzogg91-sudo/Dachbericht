@@ -1,22 +1,23 @@
 import os
 import gc
+import io
 import re
 import uuid
 import math
 import base64
-import shutil
 import requests
 from datetime import datetime
 import numpy as np
 import ezdxf
 import stripe
 from weasyprint import HTML as WeasyHTML
-from shapely.geometry import Polygon, box
+from shapely.geometry import Polygon, Point, box
 from shapely.affinity import rotate
-from shapely.ops import triangulate
+from shapely.ops import triangulate, unary_union
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.image as mpimg
 from matplotlib.colors import LightSource
 from matplotlib.patches import Polygon as MplPolygon
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
@@ -96,53 +97,132 @@ def hole_sonnendach_daten(lat, lon):
         pass
     return 25.0, 180.0, 1150.0, False
 
-def hole_swisstopo_luftbild_b64(lat, lon):
+def hole_swisstopo_luftbild_daten(lat, lon, radius_m=22.0):
     try:
         conv_url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
         c_res = requests.get(conv_url, params={"easting": lon, "northing": lat, "format": "json"}, timeout=6).json()
         e, n = float(c_res["easting"]), float(c_res["northing"])
-        r = 24.0
+        rx = max(radius_m, 16.0)
+        ry = rx * 0.80
         wms = "https://" + "wms.geo." + "admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
-        img_url = f"{wms}&LAYERS=ch.swisstopo.swissimage&STYLES=default&CRS=EPSG:2056&BBOX={e-r},{n-r},{e+r},{n+r}&WIDTH=520&HEIGHT=420&FORMAT=image/jpeg"
+        img_url = f"{wms}&LAYERS=ch.swisstopo.swissimage&STYLES=default&CRS=EPSG:2056&BBOX={e-rx},{n-ry},{e+rx},{n+ry}&WIDTH=560&HEIGHT=448&FORMAT=image/jpeg"
         resp = requests.get(img_url, timeout=8)
         if resp.status_code == 200 and len(resp.content) > 2000:
-            return base64.b64encode(resp.content).decode("utf-8")
+            b64 = base64.b64encode(resp.content).decode("utf-8")
+            return b64, resp.content, (e, n, rx, ry)
     except Exception:
         pass
-    return ""
+    return "", None, None
 
-def platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, fall_richtung):
-    if gefunden and pitch > 22.0 and (az > 295.0 or az < 65.0):
+def erkenne_dachhindernisse(poly, img_bytes, bbox_info, center_lat, center_lon, daten_lat, daten_lon):
+    if not img_bytes or not bbox_info:
         return list()
+    try:
+        img = mpimg.imread(io.BytesIO(img_bytes), format="jpeg").astype(float)
+        if img.ndim == 3:
+            gray = 0.299 * img[:, :, 0] + 0.587 * img[:, :, 1] + 0.114 * img[:, :, 2]
+        else:
+            gray = img
 
+        h_px, w_px = gray.shape
+        _, _, rx, ry = bbox_info
+        m_lat = 111132.0
+        m_lon = 111320.0 * math.cos(math.radians(daten_lat))
+        dx_center = (center_lon - daten_lon) * m_lon
+        dy_center = (center_lat - daten_lat) * m_lat
+
+        poly_innen = poly.buffer(-0.60)
+        if poly_innen.is_empty:
+            return list()
+
+        dach_werte = list()
+        kandidaten_punkte = list()
+        for py in range(0, h_px, 2):
+            ym = dy_center + ry - (py / float(h_px)) * (2.0 * ry)
+            for px in range(0, w_px, 2):
+                xm = dx_center - rx + (px / float(w_px)) * (2.0 * rx)
+                if poly_innen.contains(Point(xm, ym)):
+                    val = gray[py, px]
+                    dach_werte.append(val)
+                    kandidaten_punkte.append((xm, ym, val))
+
+        if len(dach_werte) < 25:
+            return list()
+
+        med = float(np.median(dach_werte))
+        std = max(float(np.std(dach_werte)), 14.0)
+
+        sperr_boxen = list()
+        for xm, ym, val in kandidaten_punkte:
+            if abs(val - med) > 1.95 * std:
+                sperr_boxen.append(box(xm - 0.55, ym - 0.55, xm + 0.55, ym + 0.55))
+
+        if not sperr_boxen:
+            return list()
+
+        merged = unary_union(sperr_boxen)
+        geoms = list(merged.geoms) if hasattr(merged, "geoms") else [merged]
+        return [g for g in geoms if 0.6 <= g.area <= 12.0]
+    except Exception:
+        return list()
+def platziere_sauberes_modulfeld(poly, pitch, fall_richtung, hindernisse):
     cos_p = max(math.cos(math.radians(min(pitch, 75.0))), 0.25)
     winkel_fall = math.degrees(math.atan2(fall_richtung[1], fall_richtung[0]))
     cx, cy = poly.centroid.x, poly.centroid.y
 
-    p_rot = rotate(poly, -winkel_fall, origin=(cx, cy))
+    arbeits_poly = poly
+    for h in hindernisse:
+        arbeits_poly = arbeits_poly.difference(h)
+
+    if arbeits_poly.geom_type != "Polygon":
+        return list()
+
+    p_rot = rotate(arbeits_poly, -winkel_fall, origin=(cx, cy))
     coords_wahr = [((x - cx) / cos_p + cx, y) for x, y in list(p_rot.exterior.coords)]
     poly_wahr = Polygon(coords_wahr).buffer(0)
 
-    nutz_wahr = poly_wahr.buffer(-0.40, join_style=2)
-    if nutz_wahr.is_empty or nutz_wahr.area < 2.1:
+    for h in hindernisse:
+        h_rot = rotate(h, -winkel_fall, origin=(cx, cy))
+        h_wahr = Polygon([((x - cx) / cos_p + cx, y) for x, y in list(h_rot.exterior.coords)]).buffer(0)
+        poly_wahr = poly_wahr.difference(h_wahr)
+
+    nutz_wahr = poly_wahr.buffer(-0.45, join_style=2)
+    if nutz_wahr.is_empty or nutz_wahr.area < 3.8:
         return list()
 
-    mod_b = 1.77
-    mod_h = 1.15
-    minx, miny, maxx, maxy = nutz_wahr.bounds
+    beste_module = list()
+    for mod_x, mod_y in [(1.15, 1.77), (1.77, 1.15)]:
+        minx, miny, maxx, maxy = nutz_wahr.bounds
+        raster = dict()
+        ix = 0
+        x = minx + 0.03
+        while x + mod_x <= maxx:
+            iy = 0
+            y = miny + 0.03
+            while y + mod_y <= maxy:
+                m_wahr = box(x, y, x + mod_x - 0.02, y + mod_y - 0.02)
+                if nutz_wahr.contains(m_wahr):
+                    raster[(ix, iy)] = m_wahr
+                y += mod_y
+                iy += 1
+            x += mod_x
+            ix += 1
+
+        gefiltert = [
+            m for (ix, iy), m in raster.items()
+            if any((ix + dx, iy + dy) in raster for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)])
+        ]
+        if len(gefiltert) > len(beste_module):
+            beste_module = gefiltert
+
+    if len(beste_module) < 4:
+        return list()
 
     module_grundriss = list()
-    x = minx + 0.02
-    while x + mod_h <= maxx:
-        y = miny + 0.02
-        while y + mod_b <= maxy:
-            m_wahr = box(x, y, x + mod_h - 0.02, y + mod_b - 0.02)
-            if nutz_wahr.contains(m_wahr):
-                m_proj_coords = [((mx - cx) * cos_p + cx, my) for mx, my in list(m_wahr.exterior.coords)]
-                m_grundriss = rotate(Polygon(m_proj_coords), winkel_fall, origin=(cx, cy))
-                module_grundriss.append(m_grundriss)
-            y += mod_b
-        x += mod_h
+    for m_wahr in beste_module:
+        m_proj_coords = [((mx - cx) * cos_p + cx, my) for mx, my in list(m_wahr.exterior.coords)]
+        m_grundriss = rotate(Polygon(m_proj_coords), winkel_fall, origin=(cx, cy))
+        module_grundriss.append(m_grundriss)
     return module_grundriss
 def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     work_dir = os.path.join("auftraege", auftrag_id)
@@ -152,13 +232,29 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     m_lon = 111320.0 * math.cos(math.radians(daten.lat))
     polygone = list()
     flaechen_wgs84 = list()
+    alle_lats = list()
+    alle_lons = list()
 
     for fl in daten.flaechen:
+        for pt in fl:
+            alle_lats.append(float(pt[0]))
+            alle_lons.append(float(pt[1]))
         pts_m = [((pt[1] - daten.lon) * m_lon, (pt[0] - daten.lat) * m_lat) for pt in fl]
         p = Polygon(pts_m).buffer(0)
         if not p.is_empty and p.area > 0.5:
             polygone.append(p)
             flaechen_wgs84.append((float(np.mean([pt[0] for pt in fl])), float(np.mean([pt[1] for pt in fl]))))
+
+    if alle_lats and alle_lons:
+        dach_lat = (min(alle_lats) + max(alle_lats)) / 2.0
+        dach_lon = (min(alle_lons) + max(alle_lons)) / 2.0
+        span_x = (max(alle_lons) - min(alle_lons)) * m_lon
+        span_y = (max(alle_lats) - min(alle_lats)) * m_lat
+        luftbild_radius = max(span_x, span_y) * 0.95 + 6.0
+    else:
+        dach_lat, dach_lon, luftbild_radius = daten.lat, daten.lon, 22.0
+
+    luftbild_b64, luftbild_bytes, bbox_info = hole_swisstopo_luftbild_daten(dach_lat, dach_lon, luftbild_radius)
 
     alle_eckpunkte = [pt for p in polygone for pt in list(p.exterior.coords)[:-1]]
     for idx, p in enumerate(polygone):
@@ -189,9 +285,6 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
             kanten_zaehler[key] = kanten_zaehler.get(key, 0) + 1
 
     ebenen = list()
-    alle_solarmodule = list()
-    gesamt_ertrag_kwh = 0.0
-
     for poly, (c_lat, c_lon) in zip(polygone, flaechen_wgs84):
         pitch, az, strahlung, gefunden = hole_sonnendach_daten(c_lat, c_lon)
         coords = list(poly.exterior.coords)[:-1]
@@ -215,16 +308,19 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
                     n_anstieg = n_cand
 
         tan_p = math.tan(math.radians(min(max(pitch, 5.0), 75.0)))
+        wahre_fl_vorab = poly.area / max(math.cos(math.radians(pitch)), 0.2)
         ebenen.append({
-            "poly": poly, "pitch": pitch, "coords": coords,
-            "p0": p_trauf_start, "n_anstieg": n_anstieg, "tan_p": tan_p
+            "poly": poly, "pitch": pitch, "az": az, "strahlung": strahlung,
+            "gefunden": gefunden, "coords": coords, "p0": p_trauf_start,
+            "n_anstieg": n_anstieg, "tan_p": tan_p, "wahre_fl": wahre_fl_vorab
         })
 
-        mods = platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, n_anstieg)
-        alle_solarmodule.extend(mods)
-        kwp_flaeche = len(mods) * 0.440
-        spez_ertrag = min(max(strahlung * 0.82, 820.0), 1180.0)
-        gesamt_ertrag_kwh += kwp_flaeche * spez_ertrag
+    beste_ebene = max(ebenen, key=lambda e: e["strahlung"] * e["wahre_fl"])
+    erkannte_hindernisse = erkenne_dachhindernisse(beste_ebene["poly"], luftbild_bytes, bbox_info, dach_lat, dach_lon, daten.lat, daten.lon)
+    alle_solarmodule = platziere_sauberes_modulfeld(beste_ebene["poly"], beste_ebene["pitch"], beste_ebene["n_anstieg"], erkannte_hindernisse)
+    kwp_gesamt = len(alle_solarmodule) * 0.440
+    spez_ertrag = min(max(beste_ebene["strahlung"] * 0.82, 820.0), 1180.0)
+    gesamt_ertrag_kwh = kwp_gesamt * spez_ertrag
 
     punkt_z_werte = dict()
     for eb in ebenen:
@@ -328,7 +424,11 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=160)
     for df in dachflaechen:
         x, y = df["poly"].exterior.xy
-        ax.fill(x, y, color="#F1F5F9", edgecolor="#334155", linewidth=1.4)
+        ist_beste = df["poly"].equals(beste_ebene["poly"])
+        ax.fill(x, y, color="#EFF6FF" if ist_beste else "#F1F5F9", edgecolor="#1E3A5F" if ist_beste else "#64748B", linewidth=1.6 if ist_beste else 1.2)
+    for h in erkannte_hindernisse:
+        hx, hy = h.exterior.xy
+        ax.fill(hx, hy, facecolor="#FEE2E2", edgecolor="#DC2626", linestyle="--", linewidth=1.0)
     for mp in alle_solarmodule:
         ax.add_patch(MplPolygon(list(mp.exterior.coords), closed=True, facecolor="#1E3A5F", edgecolor="#93C5FD", linewidth=0.75))
     ax.annotate("N\n▲", xy=(0.06, 0.92), xycoords="axes fraction", ha="center", va="center",
@@ -364,13 +464,11 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
 
     netto = sum(d["flaeche"] for d in dachflaechen)
     hauptneigung = np.average([d["neigung"] for d in dachflaechen], weights=[d["flaeche"] for d in dachflaechen])
-    jimdo_logo = "https://" + "image.jimcdn." + "com/app/cms/image/transf/dimension=698x10000:format=png/path/s289d2a64cb6cc8ea/image/i1ae10706e8ff4c48/version/1780648261/image.png"
     if os.path.exists(LOGO_DATEI):
         logo_html = f'<img src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:42px;">'
     else:
         logo_html = f'<div style="font-weight:900;font-size:15pt;color:#1E3A5F;">{FIRMENNAME}</div>'
 
-    luftbild_b64 = hole_swisstopo_luftbild_b64(daten.lat, daten.lon)
     luftbild_box = f'<img src="data:image/jpeg;base64,{luftbild_b64}" style="width:100%; max-height:195px; object-fit:cover; border-radius:4px; border:1px solid #CBD5E1;">' if luftbild_b64 else '<div style="padding:40px; color:#64748B;">Orthofoto-Vorschau</div>'
 
     if os.path.exists("vorlage.html"):
@@ -383,7 +481,6 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     stufen = [0, 6, 9, 11, 13, 16, 21]
 
     anz_mod = len(alle_solarmodule)
-    kwp_gesamt = anz_mod * 0.440
     modul_flaeche = anz_mod * 1.98
     brutto_kosten = round((kwp_gesamt * 2150.0) / 100.0) * 100.0 if anz_mod > 0 else 0.0
     foerderung_eiv = round((kwp_gesamt * 380.0) / 50.0) * 50.0 if anz_mod > 0 else 0.0
@@ -391,6 +488,7 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     ersparnis_jahr = round(gesamt_ertrag_kwh * 0.24)
     amortisation = (netto_kosten / ersparnis_jahr) if ersparnis_jahr > 0 else 0.0
     co2_ersparnis = round(gesamt_ertrag_kwh * 0.12)
+    hindernis_text = f" ({len(erkannte_hindernisse)} erkannte Dachaufbaute/Kamin ausgespart)" if erkannte_hindernisse else ""
 
     solar_seite = f"""
     <div class="page">
@@ -398,15 +496,16 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
       <div>
         <div class="header">
           <div>
-            <div class="doc-kicker">Solartechnik &amp; Energiekonzept &bull; {daten.adresse}</div>
+            <div class="doc-kicker">Solartechnik &amp; Energiekonzept</div>
             <div class="page-title">Photovoltaik-Analyse &amp; Wirtschaftlichkeit</div>
+            <div style="font-size:9pt; color:#475569; margin-top:2px;"><strong>Objekt:</strong> {daten.adresse}</div>
           </div>
           <div class="plan-meta"><strong>Modultyp:</strong> 440 Wp Monokristallin<br><strong>Datum:</strong> {datetime.now().strftime("%d.%m.%Y")}</div>
         </div>
         <div class="cad-frame" style="padding:12px;">
-          <div style="font-size:9pt; font-weight:700; color:#1E3A5F; margin-bottom:6px;">Empfohlene Modulbelegung in abgewickelter Dachebene ({anz_mod} Module &bull; {fmt(kwp_gesamt)} kWp)</div>
+          <div style="font-size:9pt; font-weight:700; color:#1E3A5F; margin-bottom:6px;">Belegung der ertragreichsten Dachfläche ({anz_mod} Module &bull; {fmt(kwp_gesamt)} kWp){hindernis_text}</div>
           <img src="img_solar.png" style="max-height:285px; max-width:95%;">
-          <div class="cad-stamp">PV-BELEGUNGSPLAN &bull; RANDABSTAND 0.40 M</div>
+          <div class="cad-stamp">PV-BELEGUNGSPLAN &bull; RANDABSTAND 0.45 M</div>
         </div>
         <div class="grid-2" style="margin-top:12px;">
           <div class="card">
@@ -445,7 +544,7 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         "{{GRAT}}": fmt(kanten_summen["Grat"]), "{{TRAUFE}}": fmt(kanten_summen["Traufe"]),
         "{{ORTGANG}}": fmt(kanten_summen["Ortgang"]), "{{FIRST}}": fmt(kanten_summen["First"]),
         "{{KEHLE}}": fmt(kanten_summen["Kehle"]), "{{FIRSTBLECH}}": "0,00",
-        "{{FENSTER_ANZ}}": "0", "{{FENSTER_M}}": "0,00", "{{KAMIN_ANZ}}": "0",
+        "{{FENSTER_ANZ}}": "0", "{{FENSTER_M}}": "0,00", "{{KAMIN_ANZ}}": str(len(erkannte_hindernisse)),
         "{{KAMIN_RUECK}}": "0,00", "{{KAMIN_STUFE}}": "0,00", "{{KAMIN_FRONT}}": "0,00",
         "{{GEGENBLECH}}": "0,00", "{{NEIG_ZEILEN}}": neig_zeilen,
         "{{V_TH}}": "".join([f"<th>{v}%</th>" for v in stufen]),
@@ -454,6 +553,13 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     }
     for k, v in ersetzungen.items():
         html = html.replace(k, v)
+
+    html = re.sub(
+        r'<div class="page-title">([^<]+)</div>',
+        rf'<div class="page-title">\1</div><div style="font-size:9pt; color:#475569; margin-top:2px;"><strong>Objekt:</strong> {daten.adresse}</div>',
+        html
+    )
+
     for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
         p_img = os.path.join(work_dir, img_name)
         if os.path.exists(p_img):
@@ -513,7 +619,7 @@ def download_seite(auftrag_id: str):
 
 @app.get("/file/{auftrag_id}/{dateiname}")
 def hole_datei(auftrag_id: str, dateiname: str):
-    pfad = os.path.join("auftraege", auftrag_id, dateiname)
-    if not os.path.exists(pfad):
-        raise HTTPException(status_code=404, detail="Datei nicht gefunden")
-    return FileResponse(pfad, filename=dateiname)
+pfad = os.path.join("auftraege", auftrag_id, dateiname)
+if not os.path.exists(pfad):
+raise HTTPException(status_code=404, detail="Datei nicht gefunden")
+return FileResponse(pfad, filename=dateiname)

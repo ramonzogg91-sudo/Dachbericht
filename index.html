@@ -9,7 +9,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #09090B; color: #09090B; }
-    #map { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; }
+    #map { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; cursor: crosshair; }
     .leaflet-top.leaflet-left { top: 82px; left: 16px; }
     .top-bar { position: fixed; top: 16px; left: 16px; right: 416px; z-index: 1000; display: flex; gap: 12px; align-items: center; pointer-events: none; }
     .brand-box { pointer-events: auto; background: rgba(255,255,255,0.96); backdrop-filter: blur(10px); border: 1px solid #E4E4E7; border-radius: 10px; padding: 12px 18px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); white-space: nowrap; }
@@ -52,8 +52,8 @@
     <div class="brand-box"><div class="brand">KOLLER HOLZBAU <span>STUDIO</span></div></div>
     <div class="search-wrap">
       <div class="search-box">
-        <input type="text" id="addr-input" placeholder="Adresse, Parzelle oder Ort (z. B. Büttel 13a, Oberschan)..." autocomplete="off">
-        <button class="search-btn" onclick="sucheStarten()">Laden</button>
+        <input type="text" id="addr-input" placeholder="Parzelle anklicken oder Adresse suchen (z. B. Büttel 13a, Oberschan)..." autocomplete="off">
+        <button class="search-btn" onclick="sucheStarten()">Suchen</button>
       </div>
       <div class="suggestions" id="suggestions"></div>
     </div>
@@ -74,7 +74,7 @@
       </div>
 
       <div class="panel-title" id="panel-title">Grundstücks-Potenzialanalyse</div>
-      <div class="panel-sub" id="panel-sub">Klicken Sie direkt auf eine Parzelle</div>
+      <div class="panel-sub" id="panel-sub">Klicken Sie direkt auf eine Parzelle in der Karte</div>
 
       <div id="view-vp">
         <div class="kpi-grid">
@@ -165,7 +165,7 @@
           const a = item.attrs || {}, lbl = (a.label || "").replace(/<[^>]+>/g, "");
           const div = document.createElement("div");
           div.className = "sug-item"; div.innerText = lbl;
-          div.onclick = () => { inp.value = lbl; sugBox.style.display = "none"; waehleStandort(a.lat, a.lon, lbl); };
+          div.onclick = () => { inp.value = lbl; sugBox.style.display = "none"; waehleStandort(a.lat, a.lon, lbl, true); };
           sugBox.appendChild(div);
         });
         sugBox.style.display = liste.length ? "block" : "none";
@@ -178,15 +178,17 @@
       const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
       if (res.results && res.results.length) {
         const first = res.results.at(0), a = first.attrs;
-        waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""));
+        waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""), true);
       }
     }
 
-    async function waehleStandort(lat, lon, addr) {
-      curLat = lat; curLon = lon; curAddr = addr;
-      map.setView([lat, lon], 19);
-      document.getElementById("panel-sub").innerText = addr;
-      const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr)}`).then(r => r.json());
+    async function waehleStandort(lat, lon, addr, zentrieren) {
+      curLat = lat; curLon = lon;
+      if (zentrieren) map.setView([lat, lon], 19);
+      document.getElementById("panel-sub").innerText = "Parzelle wird geladen...";
+      const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr || "")}`).then(r => r.json());
+      curAddr = d.adresse_gefunden || addr || `${d.gemeinde} (${d.kanton})`;
+      document.getElementById("panel-sub").innerText = curAddr;
       parzCoords = d.polygon || new Array(); parzArea = d.flaeche || 0;
       document.getElementById("kpi-flaeche").innerText = parzArea > 0 ? parzArea + " m²" : "–";
       document.getElementById("meta-nr").innerText = d.nummer + " / " + d.egrid;
@@ -222,7 +224,7 @@
     }
 
     map.on("click", e => {
-      if (mode === "vp" && !editParz && !drawingRoof) { waehleStandort(e.latlng.lat, e.latlng.lng, curAddr); return; }
+      if (mode === "vp" && !editParz && !drawingRoof) { waehleStandort(e.latlng.lat, e.latlng.lng, "", false); return; }
       if (!drawingRoof) return;
       let lat = e.latlng.lat, lon = e.latlng.lng;
       roofFaces.forEach(f => f.forEach(pt => { if (map.distance([lat, lon], pt) < 0.85) { lat = pt.at(0); lon = pt.at(1); } }));
@@ -257,7 +259,7 @@
         }
       } finally { btn.disabled = false; setMode(mode); }
     }
-    waehleStandort(curLat, curLon, curAddr);
+    waehleStandort(curLat, curLon, curAddr, true);
   </script>
 </body>
 </html>

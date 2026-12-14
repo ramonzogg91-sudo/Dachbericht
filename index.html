@@ -2,389 +2,320 @@
 <html lang="de-CH">
 <head>
   <meta charset="UTF-8">
-  <title>KOLLER STUDIO – Architektur, Grundstücksentwicklung &amp; Dach-CAD (CH / FL)</title>
-  <link rel="stylesheet" href="/leaflet.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KOLLER HOLZBAU STUDIO – Grundstücks-Potenzial & Dach-CAD</title>
+  <link rel="stylesheet" href="/leaflet.css">
   <script src="/leaflet.js"></script>
   <style>
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #09090B; background: #FFFFFF; scroll-behavior: smooth; }
-    .nav { height: 72px; padding: 0 5%; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #F4F4F5; background: rgba(255,255,255,0.95); position: sticky; top: 0; z-index: 2000; }
-    .nav-logo { font-weight: 800; font-size: 16px; letter-spacing: 1.6px; text-transform: uppercase; color: #09090B; }
-    .nav-logo span { color: #71717A; font-weight: 500; }
-    .nav-links { display: flex; gap: 28px; align-items: center; font-size: 14px; font-weight: 500; color: #3F3F46; }
-    .nav-links a { text-decoration: none; color: inherit; }
-    .nav-cta { background: #09090B; color: #FFFFFF !important; padding: 10px 18px; border-radius: 8px; font-weight: 600; }
-    .hero { padding: 72px 5% 64px 5%; background: linear-gradient(180deg, #FAFAFA 0%, #FFFFFF 100%); border-bottom: 1px solid #F4F4F5; }
-    .hero-grid { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 48px; align-items: center; }
-    .badge { display: inline-block; background: #F4F4F5; color: #3F3F46; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 20px; margin-bottom: 18px; }
-    .hero h1 { font-size: 44px; line-height: 1.12; font-weight: 800; letter-spacing: -1.2px; margin: 0 0 18px 0; color: #09090B; }
-    .hero p { font-size: 17px; line-height: 1.6; color: #52525B; margin: 0 0 28px 0; max-width: 560px; }
-    .hero-search { display: flex; gap: 8px; background: #FFFFFF; padding: 8px; border-radius: 12px; border: 1px solid #D4D4D8; box-shadow: 0 12px 32px rgba(0,0,0,0.06); max-width: 580px; }
-    .hero-search input { flex: 1; border: none; padding: 12px 14px; font-size: 15px; outline: none; background: transparent; }
-    .hero-search button { background: #09090B; color: #FFFFFF; border: none; padding: 12px 22px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-    .hero-stats { display: flex; gap: 36px; margin-top: 32px; }
-    .stat-num { font-size: 26px; font-weight: 800; color: #09090B; }
-    .stat-lbl { font-size: 12.5px; color: #71717A; margin-top: 2px; }
-    .hero-card { background: #09090B; color: #FFFFFF; border-radius: 16px; padding: 28px; box-shadow: 0 20px 40px rgba(0,0,0,0.14); }
-    .hc-tag { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #A1A1AA; margin-bottom: 10px; }
-    .hc-title { font-size: 20px; font-weight: 700; margin-bottom: 16px; }
-    .hc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .hc-box { background: #18181B; padding: 14px; border-radius: 10px; border: 1px solid #27272A; }
-    .hc-val { font-size: 18px; font-weight: 800; color: #FFFFFF; }
-    .hc-sub { font-size: 11.5px; color: #A1A1AA; margin-top: 3px; }
-    .studio-sec { padding: 36px 3% 60px 3%; background: #FAFAFA; }
-    .studio-wrap { max-width: 1440px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 16px; overflow: hidden; box-shadow: 0 12px 36px rgba(0,0,0,0.05); display: flex; height: 84vh; min-height: 680px; }
-    .sidebar { width: 430px; min-width: 390px; background: #FFFFFF; border-right: 1px solid #E4E4E7; display: flex; flex-direction: column; }
-    .sb-head { padding: 18px 22px; border-bottom: 1px solid #F4F4F5; }
-    .tabs { display: flex; background: #F4F4F5; padding: 4px; border-radius: 8px; }
-    .tab { flex: 1; border: none; background: transparent; padding: 9px 10px; font-size: 12.5px; font-weight: 600; color: #52525B; border-radius: 6px; cursor: pointer; }
-    .tab.active { background: #FFFFFF; color: #09090B; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-    .sb-body { padding: 18px 22px; overflow-y: auto; flex: 1; }
-    .lbl { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #71717A; margin-bottom: 6px; }
-    .search-wrap { position: relative; margin-bottom: 14px; }
-    input[type="text"].s-inp, select { width: 100%; padding: 10px 12px; border: 1px solid #D4D4D8; border-radius: 8px; font-size: 13.5px; color: #09090B; background: #FAFAFA; }
-    #vorschlaege { position: absolute; top: 100%; left: 0; right: 0; background: #FFFFFF; border: 1px solid #D4D4D8; border-radius: 8px; margin-top: 4px; z-index: 9999; max-height: 210px; overflow-y: auto; box-shadow: 0 10px 25px rgba(0,0,0,0.12); display: none; }
-    .v-item { padding: 10px 14px; font-size: 13px; cursor: pointer; border-bottom: 1px solid #F4F4F5; }
-    .v-item:hover { background: #F4F4F5; font-weight: 600; }
-    .kpi-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-    .kpi-card { background: #F4F4F5; padding: 11px; border-radius: 8px; }
-    .kpi-num { font-size: 15px; font-weight: 800; color: #09090B; }
-    .kpi-txt { font-size: 11px; color: #71717A; margin-top: 2px; }
-    .field { margin-bottom: 11px; }
-    .btn-primary { width: 100%; background: #09090B; color: #FFFFFF; border: none; padding: 13px 16px; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; margin-top: 6px; }
-    .btn-sec { width: 100%; background: #F4F4F5; color: #09090B; border: 1px solid #E4E4E7; padding: 10px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; margin-top: 8px; }
-    .status-box { margin-top: 14px; padding: 12px; background: #F4F4F5; border-radius: 8px; font-size: 12px; color: #3F3F46; line-height: 1.45; }
-    #map { flex: 1; height: 100%; cursor: crosshair; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { background: #FAFAFA; color: #09090B; -webkit-font-smoothing: antialiased; }
+    nav { background: #FFFFFF; border-bottom: 1px solid #E4E4E7; padding: 16px 40px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1000; }
+    .brand { font-weight: 800; font-size: 15px; letter-spacing: 1.5px; text-transform: uppercase; color: #09090B; }
+    .brand span { color: #71717A; font-weight: 500; }
+    .nav-tabs { display: flex; gap: 8px; background: #F4F4F5; padding: 4px; border-radius: 8px; }
+    .tab-btn { border: none; background: transparent; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 600; color: #52525B; cursor: pointer; transition: 0.15s; }
+    .tab-btn.active { background: #FFFFFF; color: #09090B; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .hero { background: #FFFFFF; border-bottom: 1px solid #E4E4E7; padding: 44px 40px 36px 40px; }
+    .hero-inner { max-width: 1280px; margin: 0 auto; }
+    .kicker { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #71717A; margin-bottom: 10px; }
+    h1 { font-size: 36px; font-weight: 700; letter-spacing: -1px; color: #09090B; margin-bottom: 10px; }
+    .subtitle { font-size: 15px; color: #52525B; max-width: 680px; line-height: 1.5; margin-bottom: 24px; }
+    .search-wrap { position: relative; max-width: 680px; }
+    .search-box { display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #09090B; border-radius: 10px; padding: 4px 6px 4px 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+    .search-box input { flex: 1; border: none; outline: none; font-size: 15px; color: #09090B; padding: 10px 0; }
+    .search-btn { background: #09090B; color: #FFFFFF; border: none; padding: 11px 22px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .suggestions { position: absolute; top: 54px; left: 0; right: 0; background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 10px; box-shadow: 0 16px 32px rgba(0,0,0,0.12); z-index: 2000; display: none; overflow: hidden; }
+    .sug-item { padding: 12px 16px; font-size: 13.5px; border-bottom: 1px solid #F4F4F5; cursor: pointer; }
+    .sug-item:hover { background: #F4F4F5; }
+    .workspace { max-width: 1280px; margin: 28px auto 60px auto; padding: 0 40px; display: grid; grid-template-columns: 1fr 400px; gap: 24px; }
+    .map-card { background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 12px; overflow: hidden; position: relative; height: 620px; box-shadow: 0 4px 16px rgba(0,0,0,0.03); }
+    #map { width: 100%; height: 100%; }
+    .map-toolbar { position: absolute; top: 14px; left: 14px; z-index: 900; display: flex; gap: 6px; background: rgba(255,255,255,0.95); padding: 6px; border-radius: 8px; border: 1px solid #E4E4E7; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .tool-btn { border: 1px solid #E4E4E7; background: #FFFFFF; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; color: #18181B; }
+    .tool-btn.active { background: #09090B; color: #FFFFFF; border-color: #09090B; }
+    .panel { background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 16px rgba(0,0,0,0.03); }
+    .panel-title { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+    .panel-sub { font-size: 12.5px; color: #71717A; margin-bottom: 18px; }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+    .kpi { background: #F4F4F5; padding: 12px; border-radius: 8px; }
+    .kpi-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: #71717A; letter-spacing: 0.5px; }
+    .kpi-val { font-size: 17px; font-weight: 800; color: #09090B; margin-top: 3px; }
+    .meta-list { border-top: 1px solid #E4E4E7; border-bottom: 1px solid #E4E4E7; padding: 12px 0; margin-bottom: 18px; font-size: 12.5px; }
+    .meta-row { display: flex; justify-content: space-between; padding: 5px 0; }
+    .meta-row span:first-child { color: #71717A; }
+    .meta-row span:last-child { font-weight: 600; color: #09090B; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 11.5px; font-weight: 700; color: #3F3F46; margin-bottom: 5px; }
+    .form-group select { width: 100%; padding: 9px 12px; border: 1px solid #D4D4D8; border-radius: 7px; font-size: 13px; background: #FFFFFF; }
+    .cta-btn { width: 100%; background: #09090B; color: #FFFFFF; border: none; padding: 14px; border-radius: 8px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: 0.15s; }
+    .cta-btn:hover { background: #27272A; }
   </style>
 </head>
 <body>
-  <div class="nav">
-    <div class="nav-logo">KOLLER HOLZBAU <span>STUDIO &bull; CH / FL</span></div>
-    <div class="nav-links">
-      <a href="#studio" onclick="setModus('vorprojekt')">Vorprojekt &amp; Potenzial</a>
-      <a href="#studio" onclick="setModus('dach')">Dach- &amp; Solar-CAD</a>
-      <a href="#studio" class="nav-cta">Plattform starten</a>
+  <nav>
+    <div class="brand">KOLLER HOLZBAU <span>STUDIO</span></div>
+    <div class="nav-tabs">
+      <button class="tab-btn active" id="tab-vp" onclick="setMode('vp')">Grundstück &amp; Vorprojekt</button>
+      <button class="tab-btn" id="tab-dach" onclick="setMode('dach')">Dach- &amp; Solar-CAD</button>
     </div>
-  </div>
+  </nav>
 
-  <div class="hero">
-    <div class="hero-grid">
-      <div>
-        <div class="badge">Schweiz &amp; Liechtenstein &bull; Datenbasiert &amp; CAD-fertig</div>
-        <h1>Was auf Ihrem Grundstück wirklich möglich ist.</h1>
-        <p>Adresse eingeben, Parzelle analysieren und sofort architektonische Vorprojekte mit Raum-Grundrissen, 3D-Visualisierung, Dachaufmass und Cadwork-DXF generieren.</p>
-        <div class="hero-search">
-          <input type="text" id="hero-adresse" placeholder="Adresse eingeben (z.B. Buttel 13a, Oberschan oder Vaduz)..." onkeydown="if(event.key==='Enter') heroStart()">
-          <button onclick="heroStart()">Potenzial prüfen</button>
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="kicker" id="hero-kicker">Amtliche Geodaten · SIA 416 · 3D-CAD</div>
+      <h1 id="hero-title">Grundstück bewerten &amp; Baupotenzial prüfen</h1>
+      <p class="subtitle" id="hero-sub">Geben Sie eine Adresse in der Schweiz oder in Liechtenstein ein. Unser System ermittelt sofort die exakte Parzelle, Ausnützung, Grenzabstände und generiert ein 3D-Architektur-Vorprojekt.</p>
+      <div class="search-wrap">
+        <div class="search-box">
+          <input type="text" id="addr-input" placeholder="Strasse, Hausnummer, PLZ oder Ort (z. B. Azmoos, Wartau)..." autocomplete="off">
+          <button class="search-btn" onclick="sucheStarten()">Standort laden</button>
         </div>
-        <div class="hero-stats">
-          <div><div class="stat-num">2'100+</div><div class="stat-lbl">Gemeinden CH &amp; FL</div></div>
-          <div><div class="stat-num">3 Varianten</div><div class="stat-lbl">Raum-Grundrisse &amp; 3D</div></div>
-          <div><div class="stat-num">3D-DXF</div><div class="stat-lbl">Direkt für Holzbau-CAD</div></div>
-        </div>
-      </div>
-      <div class="hero-card">
-        <div class="hc-tag">Live Machbarkeits- &amp; Holzbau-Engine</div>
-        <div class="hc-title">Vom Grundstück zum fertigen Holzbau-Vorprojekt</div>
-        <div class="hc-grid">
-          <div class="hc-box"><div class="hc-val">Amtlich</div><div class="hc-sub">LV95 Parzellengrenzen</div></div>
-          <div class="hc-box"><div class="hc-val">Baurecht</div><div class="hc-sub">Grenzabstand, AZ &amp; Höhe</div></div>
-          <div class="hc-box"><div class="hc-val">Grundrisse</div><div class="hc-sub">Räume direkt auf Parzelle</div></div>
-          <div class="hc-box"><div class="hc-val">Dach &amp; PV</div><div class="hc-sub">6-seitiger Architekturbericht</div></div>
-        </div>
+        <div class="suggestions" id="suggestions"></div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <div class="studio-sec" id="studio">
-    <div class="studio-wrap">
-      <div class="sidebar">
-        <div class="sb-head">
-          <div class="tabs">
-            <button id="tab-vp" class="tab active" onclick="setModus('vorprojekt')">1. Vorprojekt &amp; Parzelle</button>
-            <button id="tab-dach" class="tab" onclick="setModus('dach')">2. Dach- &amp; Solar-CAD</button>
-          </div>
-        </div>
-        <div class="sb-body">
-          <label class="lbl">Standort / Adresse (CH &amp; FL)</label>
-          <div class="search-wrap">
-            <input type="text" class="s-inp" id="adresse" autocomplete="off" placeholder="Adresse suchen..." oninput="liveVorschlaege()" onkeydown="if(event.key==='Enter') sucheAdresse()">
-            <div id="vorschlaege"></div>
-          </div>
-
-          <div id="panel-vp">
-            <div class="kpi-row">
-              <div class="kpi-card"><div class="kpi-num" id="kpi-flaeche">– m²</div><div class="kpi-txt" id="kpi-parz">Parzelle &amp; Gemeinde</div></div>
-              <div class="kpi-card"><div class="kpi-num" id="kpi-bgf">– m²</div><div class="kpi-txt">Max. BGF Potenzial</div></div>
-              <div class="kpi-card"><div class="kpi-num" id="kpi-abstand">4.0 / 8.0 m</div><div class="kpi-txt">Grenzabstand (klein/gross)</div></div>
-              <div class="kpi-card"><div class="kpi-num" id="kpi-gewaesser">Frei</div><div class="kpi-txt">Gewässerraum &amp; Höhe</div></div>
-            </div>
-            <div class="field">
-              <label class="lbl">Bauvorhaben</label>
-              <select id="vp-typ">
-                <option value="neubau">Holz-Neubau (Optimale Parzellenausnutzung)</option>
-                <option value="aufstockung">Aufstockung / Dachausbau Bestand</option>
-                <option value="umbau">Umbau &amp; Erweiterung</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="lbl">Bauzone &amp; Baureglement</label>
-              <select id="vp-zone" onchange="aktualisiereKennzahlen()">
-                <option value="W2">Wohnzone W2 (2 Vollgeschosse, AZ 0.50, H 9.5m)</option>
-                <option value="W3">Wohnzone W3 (3 Vollgeschosse, AZ 0.65, H 12.5m)</option>
-                <option value="WG">Wohn-/Gewerbezone WG3 (AZ 0.75, H 13.0m)</option>
-                <option value="K">Kern- / Dorfzone (Steildach, AZ 0.70, H 12.0m)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="lbl">Dachform Vorprojekt</label>
-              <select id="vp-dachform">
-                <option value="satteldach">Satteldach (28° Holzbau-Klassik)</option>
-                <option value="walmdach">Walmdach (24° Architektur-Kubus)</option>
-                <option value="flachdach">Attikageschoss / Flachdach</option>
-              </select>
-            </div>
-            <button class="btn-primary" onclick="vorprojektStarten()">Vorprojekt-Studie (PDF + 3D-DXF) erstellen</button>
-            <button class="btn-sec" onclick="parzelleManuellStarten()">Parzellengrenze manuell anpassen</button>
-          </div>
-
-          <div id="panel-dach" style="display:none;">
-            <button class="btn-sec" onclick="flaecheAbschliessen()">Dachfläche abschliessen</button>
-            <button class="btn-sec" onclick="letzteLoeschen()">Letzten Punkt / Fläche löschen</button>
-            <button class="btn-primary" onclick="zurKasse()">Dachbericht, Solar-Plan &amp; 3D-DXF erstellen</button>
-          </div>
-
-          <div class="status-box" id="status">
-            Adresse wählen: Das System lädt die exakte Kataster-Parzelle und prüft Grenzabstände, AZ, Gebäudehöhe und Gewässerraum.
-          </div>
-        </div>
+  <main class="workspace">
+    <div class="map-card">
+      <div class="map-toolbar">
+        <button class="tool-btn active" id="btn-kataster" onclick="toggleKataster()">Kataster-Ebene</button>
+        <button class="tool-btn" id="btn-edit-parz" onclick="toggleParzEdit()">Grenzpunkte anpassen</button>
+        <button class="tool-btn" id="btn-draw-roof" style="display:none;" onclick="starteDachZeichnen()">+ Dachfläche zeichnen</button>
+        <button class="tool-btn" id="btn-clear-roof" style="display:none;" onclick="loescheDaecher()">Zurücksetzen</button>
       </div>
       <div id="map"></div>
     </div>
-  </div>
+
+    <aside class="panel">
+      <div>
+        <div class="panel-title" id="panel-title">Potenzialanalyse &amp; Kennzahlen</div>
+        <div class="panel-sub" id="panel-sub">Wählen Sie ein Grundstück auf der Karte</div>
+
+        <div id="view-vp">
+          <div class="kpi-grid">
+            <div class="kpi"><div class="kpi-lbl">Grundstücksfläche</div><div class="kpi-val" id="kpi-flaeche">– m²</div></div>
+            <div class="kpi"><div class="kpi-lbl">Max. BGF (Potenzial)</div><div class="kpi-val" id="kpi-bgf">– m²</div></div>
+          </div>
+          <div class="meta-list">
+            <div class="meta-row"><span>Parzelle / EGRID</span><span id="meta-nr">–</span></div>
+            <div class="meta-row"><span>Gemeinde / Kanton</span><span id="meta-ort">–</span></div>
+            <div class="meta-row"><span>Gewässerschutz</span><span id="meta-gew">–</span></div>
+            <div class="meta-row"><span>Naturgefahren</span><span id="meta-nat">–</span></div>
+          </div>
+          <div class="form-group">
+            <label>Bauzone (Baureglement)</label>
+            <select id="sel-zone" onchange="berechnePotenzial()">
+              <option value="W2">Wohnzone W2 (AZ 0.50 · Grenzabstand 4.0 m)</option>
+              <option value="W3">Wohnzone W3 (AZ 0.65 · Grenzabstand 5.0 m)</option>
+              <option value="WG">Wohn-/Gewerbezone WG (AZ 0.75 · GA 5.0 m)</option>
+              <option value="K">Kernzone K (AZ 0.70 · GA 3.5 m)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Gewünschte Dachform</label>
+            <select id="sel-dach">
+              <option value="satteldach">Satteldach (Klassischer Holzbau)</option>
+              <option value="flachdach">Flachdach / Attikageschoss</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="view-dach" style="display:none;">
+          <div class="kpi-grid">
+            <div class="kpi"><div class="kpi-lbl">Erfasste Flächen</div><div class="kpi-val" id="kpi-dach-anz">0</div></div>
+            <div class="kpi"><div class="kpi-lbl">Grundrissfläche</div><div class="kpi-val" id="kpi-dach-fl">0 m²</div></div>
+          </div>
+          <div class="meta-list">
+            <div class="meta-row"><span>Autofang (Snap)</span><span>Aktiv (0.8 m)</span></div>
+            <div class="meta-row"><span>Solar-Analyse</span><span>sonnendach.ch + Orthofoto</span></div>
+            <div class="meta-row"><span>CAD-Export</span><span>3D-DXF + 6-Seiten PDF</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <button class="cta-btn" id="main-cta" onclick="projektGenerieren()">Vorprojekt &amp; 3D-DXF erstellen</button>
+      </div>
+    </aside>
+  </main>
   <script>
-    let map = null, modus = 'vorprojekt', aktuellePunkte = [], aktuelleLinie = null, fertigeFlaechen = [], gezeichneteLayer = [];
-    let parzellenPolygon = [], parzellenLayer = null, parzellenDaten = { flaeche: 0, nummer: "–", gemeinde: "–", land: "CH", gewaesser: "Frei" };
-    let gewaehlteAdresse = "", zentrumLat = 47.095, zentrumLon = 9.475, suchTimer = null, snapMarker = null;
+    let mode = "vp";
+    let curLat = 47.09966, curLon = 9.47380, curAddr = "Wartau, SG";
+    let parzCoords = [], parzArea = 0, parzPoly = null, parzMarkers = [];
+    let editParz = false, katasterOn = true;
+    let roofPolys = [], roofFaces = [], activePts = [], tempLine = null, drawingRoof = false;
 
-    function heroStart() {
-      const val = document.getElementById('hero-adresse').value.trim();
-      if (val) {
-        document.getElementById('adresse').value = val;
-        document.getElementById('studio').scrollIntoView({ behavior: 'smooth' });
-        sucheAdresse();
-      }
+    const map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
+    L.tileLayer.wms("https://admin.ch", {
+      layers: "ch.swisstopo.swissimage", format: "image/jpeg", maxZoom: 21, attribution: "© swisstopo"
+    }).addTo(map);
+    const katasterLayer = L.tileLayer.wms("https://admin.ch", {
+      layers: "ch.kantone.cadastralwebmap-farbe", format: "image/png", transparent: true, opacity: 0.75, maxZoom: 21
+    }).addTo(map);
+
+    function setMode(m) {
+      mode = m;
+      document.getElementById("tab-vp").classList.toggle("active", m === "vp");
+      document.getElementById("tab-dach").classList.toggle("active", m === "dach");
+      document.getElementById("view-vp").style.display = m === "vp" ? "block" : "none";
+      document.getElementById("view-dach").style.display = m === "dach" ? "block" : "none";
+      document.getElementById("btn-edit-parz").style.display = m === "vp" ? "inline-block" : "none";
+      document.getElementById("btn-draw-roof").style.display = m === "dach" ? "inline-block" : "none";
+      document.getElementById("btn-clear-roof").style.display = m === "dach" ? "inline-block" : "none";
+      document.getElementById("hero-title").innerText = m === "vp" ? "Grundstück bewerten & Baupotenzial prüfen" : "Dach-Aufmass & 3D-Solar-CAD";
+      document.getElementById("main-cta").innerText = m === "vp" ? "Vorprojekt & 3D-DXF erstellen" : "Dachbericht & 3D-DXF erstellen";
     }
 
-    function setModus(m) {
-      modus = m;
-      document.getElementById('tab-vp').classList.toggle('active', m === 'vorprojekt');
-      document.getElementById('tab-dach').classList.toggle('active', m === 'dach');
-      document.getElementById('panel-vp').style.display = (m === 'vorprojekt') ? 'block' : 'none';
-      document.getElementById('panel-dach').style.display = (m === 'dach') ? 'block' : 'none';
-      if (m === 'vorprojekt' && gewaehlteAdresse) ladeParzelle(zentrumLat, zentrumLon);
-      if (m === 'dach') document.getElementById('status').innerText = "Modus Dach-CAD (Autofang aktiv): Dachecken auf dem Luftbild anklicken -> Fläche abschliessen.";
+    function toggleKataster() {
+      katasterOn = !katasterOn;
+      document.getElementById("btn-kataster").classList.toggle("active", katasterOn);
+      if (katasterOn) katasterLayer.addTo(map); else map.removeLayer(katasterLayer);
     }
 
-    function aktualisiereKennzahlen() {
-      const z = document.getElementById('vp-zone').value;
-      const mapZ = { "W2": [0.50, "4.0 / 8.0 m"], "W3": [0.65, "5.0 / 9.0 m"], "WG": [0.75, "5.0 / 8.0 m"], "K": [0.70, "3.5 / 6.0 m"] }[z] || [0.50, "4.0 / 8.0 m"];
-      const fl = parzellenDaten.flaeche || 0;
-      document.getElementById('kpi-flaeche').innerText = fl > 0 ? Math.round(fl) + " m²" : "– m²";
-      document.getElementById('kpi-parz').innerText = `Parz. ${parzellenDaten.nummer} (${parzellenDaten.gemeinde}, ${parzellenDaten.land})`;
-      document.getElementById('kpi-bgf').innerText = fl > 0 ? Math.round(fl * mapZ[0]) + " m²" : "– m²";
-      document.getElementById('kpi-abstand').innerText = mapZ[1];
-      document.getElementById('kpi-gewaesser').innerText = parzellenDaten.gewaesser || "Frei";
-    }
-
-    function punktAufSegment(p, a, b) {
-      const dx = b.x - a.x, dy = b.y - a.y;
-      if (dx === 0 && dy === 0) return a;
-      let t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
-      return L.point(a.x + t * dx, a.y + t * dy);
-    }
-
-    function findeFangpunkt(latlng) {
-      let best = latlng, gefangen = false, minDist = 18;
-      const pClick = map.latLngToContainerPoint(latlng);
-      const allePolys = [...fertigeFlaechen];
-      if (aktuellePunkte.length > 0) allePolys.push(aktuellePunkte);
-      for (const fl of allePolys) {
-        for (const pt of fl) {
-          const d = pClick.distanceTo(map.latLngToContainerPoint(pt));
-          if (d < minDist) { minDist = d; best = L.latLng(pt[0], pt[1]); gefangen = true; }
-        }
-      }
-      if (gefangen) return { latlng: best, gefangen: true };
-      minDist = 12;
-      for (const fl of fertigeFlaechen) {
-        for (let i = 0; i < fl.length; i++) {
-          const proj = punktAufSegment(pClick, map.latLngToContainerPoint(fl[i]), map.latLngToContainerPoint(fl[(i + 1) % fl.length]));
-          const d = pClick.distanceTo(proj);
-          if (d < minDist) { minDist = d; best = map.containerPointToLatLng(proj); gefangen = true; }
-        }
-      }
-      return { latlng: best, gefangen: gefangen };
-    }
-
-    function initKarte() {
-      map = L.map('map', { maxZoom: 22 }).setView([zentrumLat, zentrumLon], 18);
-      L.tileLayer("https://" + "wmts.geo." + "admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", { maxNativeZoom: 20, maxZoom: 22, attribution: '&copy; swisstopo' }).addTo(map);
-      L.tileLayer("https://" + "wmts.geo." + "admin.ch/1.0.0/ch.kantone.cadastralwebmap-farbe/default/current/3857/{z}/{x}/{y}.png", { maxNativeZoom: 20, maxZoom: 22, opacity: 0.65 }).addTo(map);
-      snapMarker = L.circleMarker([0, 0], { radius: 8, color: '#09090B', weight: 2.5, fillColor: '#38BDF8', fillOpacity: 0.7, interactive: false });
-
-      map.on('mousemove', function(e) {
-        if (fertigeFlaechen.length === 0 && aktuellePunkte.length === 0) return;
-        const res = findeFangpunkt(e.latlng);
-        if (res.gefangen) snapMarker.setLatLng(res.latlng).addTo(map);
-        else map.removeLayer(snapMarker);
-      });
-
-      map.on('click', function(e) {
-        document.getElementById('vorschlaege').style.display = 'none';
-        const res = findeFangpunkt(e.latlng);
-        aktuellePunkte.push([res.latlng.lat, res.latlng.lng]);
-        if (aktuelleLinie) map.removeLayer(aktuelleLinie);
-        aktuelleLinie = L.polyline(aktuellePunkte, { color: modus === 'vorprojekt' ? '#D97706' : '#38BDF8', weight: 3 }).addTo(map);
-      });
-    }
-    window.onload = initKarte;
-
-    async function ladeParzelle(lat, lon) {
-      document.getElementById('status').innerText = "Lade exakte Kataster-Parzellengrenzen (LV95)...";
-      try {
-        const res = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(gewaehlteAdresse)}`);
-        const data = await res.json();
-        if (parzellenLayer) { map.removeLayer(parzellenLayer); parzellenLayer = null; }
-        if (data.polygon && data.polygon.length >= 3) {
-          parzellenPolygon = data.polygon;
-          parzellenDaten = { flaeche: data.flaeche, nummer: data.nummer, gemeinde: data.gemeinde, land: data.land, gewaesser: data.gewaesserraum };
-          parzellenLayer = L.polygon(parzellenPolygon, { color: '#D97706', weight: 3, fillColor: '#FEF3C7', fillOpacity: 0.25 }).addTo(map);
-          map.fitBounds(parzellenLayer.getBounds(), { padding: [90, 90] });
-          aktualisiereKennzahlen();
-          document.getElementById('status').innerText = `Parzelle ${data.nummer} (${data.gemeinde}, ${data.land}) exakt geladen.`;
-        }
-      } catch (e) { document.getElementById('status').innerText = "Bitte Parzelle auf Karte anklicken."; }
-    }
-
-    function parzelleManuellStarten() {
-      if (aktuellePunkte.length >= 3) {
-        parzellenPolygon = [...aktuellePunkte];
-        if (parzellenLayer) map.removeLayer(parzellenLayer);
-        parzellenLayer = L.polygon(parzellenPolygon, { color: '#D97706', weight: 3, fillColor: '#FEF3C7', fillOpacity: 0.25 }).addTo(map);
-        if (aktuelleLinie) { map.removeLayer(aktuelleLinie); aktuelleLinie = null; }
-        aktuellePunkte = [];
-        document.getElementById('status').innerText = "Parzelle manuell übernommen (" + parzellenPolygon.length + " Ecken).";
-      } else {
-        aktuellePunkte = [];
-        if (aktuelleLinie) { map.removeLayer(aktuelleLinie); aktuelleLinie = null; }
-        alert("Klicke die Eckpunkte der Parzelle auf der Karte an und drücke danach erneut auf diesen Button.");
-      }
-    }
-
-    function liveVorschlaege() {
-      clearTimeout(suchTimer);
-      const q = document.getElementById('adresse').value.trim();
-      const box = document.getElementById('vorschlaege');
-      if (q.length < 3) { box.style.display = 'none'; return; }
-      suchTimer = setTimeout(async () => {
-        try {
-          const res = await fetch('/api/suche?q=' + encodeURIComponent(q));
-          const data = await res.json();
-          box.innerHTML = '';
-          if (data.results && data.results.length > 0) {
-            data.results.forEach(item => {
-              const a = item.attrs;
-              const label = a.label.replace(/<[^>]+>/g, "");
-              const div = document.createElement('div');
-              div.className = 'v-item';
-              div.innerText = label;
-              div.onclick = () => {
-                document.getElementById('adresse').value = label;
-                gewaehlteAdresse = label;
-                zentrumLat = parseFloat(a.lat); zentrumLon = parseFloat(a.lon);
-                box.style.display = 'none';
-                map.setView([zentrumLat, zentrumLon], 19);
-                if (modus === 'vorprojekt') ladeParzelle(zentrumLat, zentrumLon);
-              };
-              box.appendChild(div);
-            });
-            box.style.display = 'block';
-          } else { box.style.display = 'none'; }
-        } catch (err) {}
+    const inp = document.getElementById("addr-input");
+    const sugBox = document.getElementById("suggestions");
+    let timer = null;
+    inp.addEventListener("input", () => {
+      clearTimeout(timer);
+      const q = inp.value.trim();
+      if (q.length < 3) { sugBox.style.display = "none"; return; }
+      timer = setTimeout(async () => {
+        const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
+        sugBox.innerHTML = "";
+        (res.results || []).forEach(item => {
+          const a = item.attrs || {};
+          const lbl = (a.label || "").replace(/<[^>]+>/g, "");
+          const div = document.createElement("div");
+          div.className = "sug-item"; div.innerText = lbl;
+          div.onclick = () => {
+            inp.value = lbl; sugBox.style.display = "none";
+            waehleStandort(a.lat, a.lon, lbl);
+          };
+          sugBox.appendChild(div);
+        });
+        sugBox.style.display = (res.results || []).length ? "block" : "none";
       }, 250);
-    }
+    });
 
-    async function sucheAdresse() {
-      const q = document.getElementById('adresse').value.trim();
+    async function sucheStarten() {
+      const q = inp.value.trim();
       if (!q) return;
-      document.getElementById('vorschlaege').style.display = 'none';
-      const res = await fetch('/api/suche?q=' + encodeURIComponent(q));
-      const data = await res.json();
-      if (data.results && data.results.length > 0) {
-        const a = data.results[0].attrs;
-        zentrumLat = parseFloat(a.lat); zentrumLon = parseFloat(a.lon);
-        gewaehlteAdresse = a.label.replace(/<[^>]+>/g, "");
-        document.getElementById('adresse').value = gewaehlteAdresse;
-        map.setView([zentrumLat, zentrumLon], 19);
-        if (modus === 'vorprojekt') ladeParzelle(zentrumLat, zentrumLon);
+      const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
+      if (res.results && res.results.length) {
+        const a = res.results[0].attrs;
+        waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""));
       }
     }
 
-    function flaecheAbschliessen() {
-      if (aktuellePunkte.length < 3) { alert("Bitte mindestens 3 Ecken anklicken."); return; }
-      fertigeFlaechen.push([...aktuellePunkte]);
-      gezeichneteLayer.push(L.polygon(aktuellePunkte, { color: '#09090B', fillColor: '#3B82F6', fillOpacity: 0.35 }).addTo(map));
-      if (aktuelleLinie) { map.removeLayer(aktuelleLinie); aktuelleLinie = null; }
-      if (snapMarker) map.removeLayer(snapMarker);
-      aktuellePunkte = [];
-      document.getElementById('status').innerText = fertigeFlaechen.length + " Dachfläche(n) erfasst.";
+    async function waehleStandort(lat, lon, addr) {
+      curLat = lat; curLon = lon; curAddr = addr;
+      map.setView([lat, lon], 19);
+      document.getElementById("panel-sub").innerText = addr;
+      const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr)}`).then(r => r.json());
+      parzCoords = d.polygon || []; parzArea = d.flaeche || 0;
+      document.getElementById("kpi-flaeche").innerText = parzArea > 0 ? parzArea + " m²" : "–";
+      document.getElementById("meta-nr").innerText = d.nummer + " / " + d.egrid;
+      document.getElementById("meta-ort").innerText = d.gemeinde + " (" + d.kanton + ")";
+      document.getElementById("meta-gew").innerText = d.gewaesserraum;
+      document.getElementById("meta-nat").innerText = d.naturgefahren;
+      zeichneParzelle(); berechnePotenzial();
     }
-    function letzteLoeschen() {
-      if (aktuellePunkte.length > 0) {
-        aktuellePunkte.pop();
-        if (aktuelleLinie) map.removeLayer(aktuelleLinie);
-        aktuelleLinie = L.polyline(aktuellePunkte, { color: '#38BDF8', weight: 3 }).addTo(map);
-      } else if (fertigeFlaechen.length > 0) {
-        fertigeFlaechen.pop();
-        map.removeLayer(gezeichneteLayer.pop());
+
+    function zeichneParzelle() {
+      if (parzPoly) map.removeLayer(parzPoly);
+      parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = [];
+      if (parzCoords.length < 3) return;
+      parzPoly = L.polygon(parzCoords, { color: "#EA580C", weight: 2.5, fillColor: "#EA580C", fillOpacity: 0.14 }).addTo(map);
+      if (editParz) {
+        parzCoords.forEach((pt, idx) => {
+          const mk = L.marker(pt, { draggable: true }).addTo(map);
+          mk.on("drag", e => {
+            const p = e.target.getLatLng();
+            parzCoords[idx] = [p.lat, p.lng];
+            parzPoly.setLatLngs(parzCoords);
+          });
+          parzMarkers.push(mk);
+        });
       }
     }
 
-    async function zurKasse() {
-      if (aktuellePunkte.length >= 3) flaecheAbschliessen();
-      if (fertigeFlaechen.length === 0) { alert("Bitte zuerst mindestens eine Dachfläche einzeichnen."); return; }
-      document.getElementById('status').innerText = "Generiere 6-seitigen Dachbericht, Solar-Plan & 3D-DXF...";
-      try {
-        const resp = await fetch('/api/create-checkout', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon, flaechen: fertigeFlaechen })
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || "Fehler");
-        if (data.checkout_url) window.location.href = data.checkout_url;
-      } catch (err) { document.getElementById('status').innerText = "Fehler: " + err.message; }
+    function toggleParzEdit() {
+      editParz = !editParz;
+      document.getElementById("btn-edit-parz").classList.toggle("active", editParz);
+      zeichneParzelle();
     }
 
-    async function vorprojektStarten() {
-      if (aktuellePunkte.length >= 3) parzelleManuellStarten();
-      if (parzellenPolygon.length < 3) { alert("Bitte zuerst eine Adresse in CH/FL laden."); return; }
-      document.getElementById('status').innerText = "Berechne Baureglement, zeichne Raum-Grundrisse auf Parzelle & erstelle 3D-DXF...";
-      try {
-        const resp = await fetch('/api/vorprojekt', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            adresse: gewaehlteAdresse || document.getElementById('adresse').value, lat: zentrumLat, lon: zentrumLon,
-            parzelle: parzellenPolygon, parzellen_nr: parzellenDaten.nummer, gemeinde: parzellenDaten.gemeinde,
-            land: parzellenDaten.land, bauvorhaben: document.getElementById('vp-typ').value,
-            bauzone: document.getElementById('vp-zone').value, dachform: document.getElementById('vp-dachform').value
-          })
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || "Fehler");
-        if (data.checkout_url) window.location.href = data.checkout_url;
-      } catch (err) { document.getElementById('status').innerText = "Fehler: " + err.message; }
+    function berechnePotenzial() {
+      const az = { W2: 0.50, W3: 0.65, WG: 0.75, K: 0.70 }[document.getElementById("sel-zone").value] || 0.50;
+      document.getElementById("kpi-bgf").innerText = parzArea > 0 ? Math.round(parzArea * az) + " m²" : "– m²";
     }
+
+    function starteDachZeichnen() {
+      drawingRoof = true; activePts = [];
+      document.getElementById("btn-draw-roof").classList.add("active");
+    }
+
+    function loescheDaecher() {
+      roofPolys.forEach(p => map.removeLayer(p));
+      roofPolys = []; roofFaces = []; activePts = [];
+      if (tempLine) map.removeLayer(tempLine);
+      document.getElementById("kpi-dach-anz").innerText = "0";
+      document.getElementById("kpi-dach-fl").innerText = "0 m²";
+    }
+
+    map.on("click", e => {
+      if (mode === "vp" && !editParz && !drawingRoof) {
+        waehleStandort(e.latlng.lat, e.latlng.lng, curAddr);
+        return;
+      }
+      if (!drawingRoof) return;
+      let lat = e.latlng.lat, lon = e.latlng.lng;
+      roofFaces.forEach(f => f.forEach(pt => {
+        if (map.distance([lat, lon], pt) < 0.85) { lat = pt[0]; lon = pt[1]; }
+      }));
+      if (activePts.length >= 3 && map.distance([lat, lon], activePts[0]) < 1.1) {
+        const poly = L.polygon(activePts, { color: "#09090B", weight: 2, fillColor: "#2563EB", fillOpacity: 0.25 }).addTo(map);
+        roofPolys.push(poly); roofFaces.push([...activePts]);
+        activePts = []; drawingRoof = false;
+        if (tempLine) map.removeLayer(tempLine);
+        document.getElementById("btn-draw-roof").classList.remove("active");
+        document.getElementById("kpi-dach-anz").innerText = roofFaces.length;
+        return;
+      }
+      activePts.push([lat, lon]);
+      if (tempLine) map.removeLayer(tempLine);
+      tempLine = L.polyline(activePts, { color: "#09090B", dashArray: "5,5" }).addTo(map);
+    });
+
+    async function projektGenerieren() {
+      const btn = document.getElementById("main-cta");
+      btn.innerText = "Wird berechnet..."; btn.disabled = true;
+      try {
+        if (mode === "vp") {
+          const res = await fetch("/api/vorprojekt", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              adresse: curAddr, lat: curLat, lon: curLon,
+              bauzone: document.getElementById("sel-zone").value,
+              dachform: document.getElementById("sel-dach").value,
+              parzelle: parzCoords
+            })
+          }).then(r => r.json());
+          window.location.href = res.checkout_url;
+        } else {
+          if (!roofFaces.length) { alert("Bitte zuerst mindestens eine Dachfläche einzeichnen."); return; }
+          const res = await fetch("/api/create-checkout", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ adresse: curAddr, lat: curLat, lon: curLon, flaechen: roofFaces })
+          }).then(r => r.json());
+          window.location.href = res.checkout_url;
+        }
+      } finally {
+        btn.disabled = false; setMode(mode);
+      }
+    }
+
+    waehleStandort(curLat, curLon, curAddr);
   </script>
 </body>
 </html>

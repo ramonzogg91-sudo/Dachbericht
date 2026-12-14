@@ -10,12 +10,13 @@ from datetime import datetime
 import numpy as np
 import ezdxf
 import stripe
-from shapely.geometry import Polygon, Point, box
+from shapely.geometry import Polygon, box
 from shapely.affinity import rotate
 from shapely.ops import triangulate
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import LightSource
 from matplotlib.patches import Polygon as MplPolygon
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from fastapi import FastAPI, HTTPException
@@ -25,7 +26,7 @@ from pydantic import BaseModel
 GOOGLE_API_KEY = "AIzaSyAOOv3xoaveaaFWkXjA8x5kD5Qes9LaHhc"
 STRIPE_SECRET_KEY = "sk_test_DEIN_STRIPE_KEY"
 DOMAIN_URL = ""
-FIRMENNAME = "KOLLERHOLZBAU"
+FIRMENNAME = "KOLLER HOLZBAU GMBH"
 LOGO_DATEI = "logo.png"
 
 stripe.api_key = STRIPE_SECRET_KEY
@@ -93,6 +94,21 @@ def hole_sonnendach_daten(lat, lon):
     except Exception:
         pass
     return 25.0, 180.0, 1150.0, False
+
+def hole_swisstopo_luftbild_b64(lat, lon):
+    try:
+        conv_url = "https://" + "geodesy.geo." + "admin.ch/reframe/wgs84tolv95"
+        c_res = requests.get(conv_url, params={"easting": lon, "northing": lat, "format": "json"}, timeout=8).json()
+        e, n = float(c_res["easting"]), float(c_res["northing"])
+        r = 24.0
+        wms = "https://" + "wms.geo." + "admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
+        img_url = f"{wms}&LAYERS=ch.swisstopo.swissimage&STYLES=default&CRS=EPSG:2056&BBOX={e-r},{n-r},{e+r},{n+r}&WIDTH=800&HEIGHT=650&FORMAT=image/jpeg"
+        resp = requests.get(img_url, timeout=10)
+        if resp.status_code == 200 and len(resp.content) > 2000:
+            return base64.b64encode(resp.content).decode("utf-8")
+    except Exception:
+        pass
+    return ""
 
 def platziere_solarmodule_wahre_ebene(poly, pitch, az, gefunden, fall_richtung):
     if gefunden and pitch > 22.0 and (az > 295.0 or az < 65.0):
@@ -246,8 +262,7 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         dachflaechen.append({
             "poly": poly, "pts_3d": pts_3d_arr, "tris_3d": tris,
             "flaeche": wahre_fl, "neigung": pitch,
-            "zentrum": (poly.representative_point().x, poly.representative_point().y),
-            "zentrum_3d": pts_3d_arr.mean(axis=0)
+            "zentrum": (poly.representative_point().x, poly.representative_point().y)
         })
 
     dachflaechen.sort(key=lambda x: x["flaeche"], reverse=True)
@@ -257,68 +272,64 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 6
     msp = doc.modelspace()
-    doc.layers.add("DACH_3D", color=1)
+    doc.layers.add("DACH_3D", color=5)
     for df in dachflaechen:
         for tri in df["tris_3d"]:
             msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in tri], dxfattribs={"layer": "DACH_3D"})
     doc.saveas(dxf_pfad)
 
-    # Echte geometrische Erkennung von Traufe, Ortgang, First, Grat und Kehle (Walmdach = nur Grate!)
     kanten_summen = {"Traufe": 0.0, "First": 0.0, "Ortgang": 0.0, "Grat": 0.0, "Kehle": 0.0, "Firstwandanschlussblech": 0.0}
     kanten_linien = list()
     k_dict = dict()
-
     for df in dachflaechen:
         pts = df["pts_3d"]
-        c3d = df["zentrum_3d"]
+        zm = float(np.mean(pts[:, 2]))
         for i in range(len(pts)):
             p1, p2 = pts[i], pts[(i + 1) % len(pts)]
             l = float(np.linalg.norm(p2 - p1))
             if l >= 0.15:
-                key = tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))]))
-                k_dict.setdefault(key, list()).append((p1, p2, l, c3d))
-
+                k_dict.setdefault(tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))])), list()).append((p1, p2, l, zm))
     for k, eint in k_dict.items():
-        p1, p2, l, c3d_1 = eint[0]
-        ist_horiz = abs(p2[2] - p1[2]) < 0.25
-        if len(eint) == 1:
-            typ = "Traufe" if ist_horiz else "Ortgang"
-        else:
-            if ist_horiz:
-                typ = "First"
-            else:
-                # Kantenmitte mit der Verbindungslinie der beiden angrenzenden Flächenzentren vergleichen:
-                # Liegt die Kante HÖHER als die Verbindungslinie der Zentren -> ausspringender Grat!
-                # Liegt die Kante TIEFER als die Verbindungslinie der Zentren -> einspringende Kehle!
-                c3d_2 = eint[1][3]
-                z_kante_mitte = (p1[2] + p2[2]) / 2.0
-                z_zentren_mitte = (c3d_1[2] + c3d_2[2]) / 2.0
-                typ = "Grat" if z_kante_mitte >= (z_zentren_mitte - 0.05) else "Kehle"
-
+        p1, p2, l, zm = eint[0]
+        typ = ("Traufe" if abs(p2[2]-p1[2]) < 0.25 else "Ortgang") if len(eint) == 1 else ("First" if abs(p2[2]-p1[2]) < 0.25 else ("Grat" if (p1[2]+p2[2])/2.0 >= zm else "Kehle"))
         kanten_summen[typ] += l
         kanten_linien.append((p1[:2], p2[:2], typ, l))
 
     for name, b, f in [("img_clean.png", None, False), ("img_neigung.png", "neigung", False), ("img_flaeche.png", "flaeche", False), ("img_kanten.png", None, True), ("img_buchstaben.png", "buchstabe", False)]:
-        fig, ax = plt.subplots(figsize=(6, 6), dpi=220)
-        f_map = {"First": "#E30613", "Grat": "#F39200", "Kehle": "#662483", "Ortgang": "#008D36", "Traufe": "#FFDD00"}
+        fig, ax = plt.subplots(figsize=(6.4, 6.4), dpi=240)
+        f_map = {"First": "#DC2626", "Grat": "#D97706", "Kehle": "#7C3AED", "Ortgang": "#059669", "Traufe": "#2563EB"}
         for df in dachflaechen:
             x, y = df["poly"].exterior.xy
-            ax.fill(x, y, color="white")
+            ax.fill(x, y, color="#F8FAFC", edgecolor="none")
             cx, cy = df["zentrum"]
-            if b == "neigung": ax.text(cx, cy, f"{df['neigung']:.0f}°", fontsize=9, fontweight="bold", ha="center")
-            elif b == "flaeche": ax.text(cx, cy, f"{df['flaeche']:.2f} m²".replace(".", ","), fontsize=8, fontweight="bold", ha="center")
-            elif b == "buchstabe": ax.text(cx, cy, df["buchstabe"], fontsize=10, fontweight="bold", ha="center")
+            if b == "neigung":
+                ax.text(cx, cy, f"{df['neigung']:.0f}°", fontsize=10, fontweight="bold", ha="center", va="center", color="#1E3A5F",
+                        bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#94A3B8", lw=0.9))
+            elif b == "flaeche":
+                ax.text(cx, cy, f"{df['flaeche']:.2f} m²".replace(".", ","), fontsize=9, fontweight="bold", ha="center", va="center", color="#1E3A5F",
+                        bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#94A3B8", lw=0.9))
+            elif b == "buchstabe":
+                ax.text(cx, cy, df["buchstabe"], fontsize=11, fontweight="bold", ha="center", va="center", color="white",
+                        bbox=dict(boxstyle="circle,pad=0.25", fc="#1E3A5F", ec="white", lw=1.2))
         for p1, p2, typ, l in kanten_linien:
-            ax.plot([p1[0], p2[0]], [p1[1], p2[1]], color=f_map.get(typ, "#222") if f else "#222", linewidth=2.2 if f else 1.2)
-        ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
+            ax.plot([p1[0], p2[0]], [p1[1], p2[1]], color=f_map.get(typ, "#1E293B") if f else "#1E293B", linewidth=2.5 if f else 1.3)
+            if f and l > 1.2:
+                ax.text((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, f"{l:.2f} m".replace(".", ","),
+                        fontsize=7, fontweight="bold", ha="center", va="center", color="#0F172A",
+                        bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#94A3B8", lw=0.6))
+        ax.annotate("N\n▲", xy=(0.06, 0.93), xycoords="axes fraction", ha="center", va="center",
+                    fontsize=8.5, fontweight="bold", color="#1E3A5F", bbox=dict(boxstyle="circle,pad=0.3", fc="white", ec="#1E3A5F", lw=1.1))
+        ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.15)
         fig.savefig(os.path.join(work_dir, name), transparent=True); plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(6.2, 5.2), dpi=220)
+    fig, ax = plt.subplots(figsize=(6.4, 5.2), dpi=240)
     for df in dachflaechen:
         x, y = df["poly"].exterior.xy
-        ax.fill(x, y, color="#F3F4F6", edgecolor="#333333", linewidth=1.3)
+        ax.fill(x, y, color="#F1F5F9", edgecolor="#334155", linewidth=1.4)
     for mp in alle_solarmodule:
-        ax.add_patch(MplPolygon(list(mp.exterior.coords), closed=True, facecolor="#1E3A8A", edgecolor="#93C5FD", linewidth=0.7))
+        ax.add_patch(MplPolygon(list(mp.exterior.coords), closed=True, facecolor="#1E3A5F", edgecolor="#93C5FD", linewidth=0.75))
+    ax.annotate("N\n▲", xy=(0.06, 0.92), xycoords="axes fraction", ha="center", va="center",
+                fontsize=8.5, fontweight="bold", color="#1E3A5F", bbox=dict(boxstyle="circle,pad=0.3", fc="white", ec="#1E3A5F", lw=1.1))
     ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
     fig.savefig(os.path.join(work_dir, "img_solar.png"), transparent=True); plt.close(fig)
 
@@ -328,30 +339,98 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
     y_min, y_max = float(ap[:, 1].min()), float(ap[:, 1].max())
     z_min, z_max = float(ap[:, 2].min()), float(ap[:, 2].max())
     span = [max(x_max - x_min, 1.0), max(y_max - y_min, 1.0), max(z_max - z_min, 1.2)]
+    ls = LightSource(azdeg=315, altdeg=45)
+    boden = [np.array([[x_min-1.2, y_min-1.2, -0.05], [x_max+1.2, y_min-1.2, -0.05], [x_max+1.2, y_max+1.2, -0.05], [x_min-1.2, y_max+1.2, -0.05]])]
 
     for datei, azim in [("img_3d_sw.png", 225), ("img_3d_so.png", 315), ("img_3d_nw.png", 135), ("img_3d_no.png", 45)]:
-        fig = plt.figure(figsize=(4, 3.5), dpi=220)
+        fig = plt.figure(figsize=(4.4, 3.6), dpi=240)
         ax = fig.add_subplot(111, projection="3d")
-        ax.set_xlim(x_min, x_max); ax.set_ylim(y_min, y_max); ax.set_zlim(z_min, z_max)
-        ax.add_collection3d(Poly3DCollection(dach_faces, facecolor="#D1D5DB", edgecolor="#222", linewidth=0.9), autolim=False)
+        ax.set_xlim(x_min-1.0, x_max+1.0); ax.set_ylim(y_min-1.0, y_max+1.0); ax.set_zlim(-0.1, z_max+0.4)
+        ax.add_collection3d(Poly3DCollection(boden, facecolor="#F1F5F9", edgecolor="#CBD5E1", linewidth=0.5, alpha=0.7), autolim=False)
+        poly_col = Poly3DCollection(dach_faces, facecolor="#94A3B8", edgecolor="#1E3A5F", linewidth=1.0, shade=True, lightsource=ls)
+        ax.add_collection3d(poly_col, autolim=False)
         ax.set_box_aspect(span)
-        ax.view_init(elev=25, azim=azim); ax.axis("off"); plt.tight_layout(pad=0)
+        ax.view_init(elev=26, azim=azim); ax.axis("off"); plt.tight_layout(pad=0)
         fig.savefig(os.path.join(work_dir, datei), transparent=True); plt.close(fig)
     def fmt(val, dec=2):
         return f"{val:.{dec}f}".replace(".", ",")
 
     netto = sum(d["flaeche"] for d in dachflaechen)
     hauptneigung = np.average([d["neigung"] for d in dachflaechen], weights=[d["flaeche"] for d in dachflaechen])
-    logo_html = f'<img src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:38px;">' if os.path.exists(LOGO_DATEI) else f'<div class="logo-text">{FIRMENNAME}</div>'
+    jimdo_logo = "https://" + "image.jimcdn." + "com/app/cms/image/transf/dimension=698x10000:format=png/path/s289d2a64cb6cc8ea/image/i1ae10706e8ff4c48/version/1780648261/image.png"
+    if os.path.exists(LOGO_DATEI):
+        logo_html = f'<img src="data:image/png;base64,{base64.b64encode(open(LOGO_DATEI, "rb").read()).decode("utf-8")}" style="height:42px;">'
+    else:
+        logo_html = f'<img src="{jimdo_logo}" style="height:42px;" onerror="this.outerHTML=\'<div style=font-weight:900;font-size:15pt;color:#1E3A5F>{FIRMENNAME}</div>\'">'
+
+    luftbild_b64 = hole_swisstopo_luftbild_b64(daten.lat, daten.lon)
+    luftbild_box = f'<img src="data:image/jpeg;base64,{luftbild_b64}" style="width:100%; max-height:195px; object-fit:cover; border-radius:4px; border:1px solid #CBD5E1;">' if luftbild_b64 else '<div style="padding:40px; color:#64748B;">Orthofoto-Vorschau</div>'
 
     if os.path.exists("vorlage.html"):
         with open("vorlage.html", "r", encoding="utf-8") as f:
             html = f.read()
     else:
-        html = "<html><body><h1>{{LOGO}} - {{ADRESSE}}</h1></body></html>"
+        html = "<html><body><h1>{{LOGO}} - {{ADRESSE}}</h1>{{SOLAR_SEITE}}</body></html>"
 
     neig_zeilen = "".join([f"<tr><td><b>{fmt(d['neigung'], 1)}°</b></td><td><b>{fmt(d['flaeche'])}</b></td><td><b>{round((d['flaeche']/netto)*100)}%</b></td></tr>" for d in dachflaechen])
     stufen = [0, 6, 9, 11, 13, 16, 21]
+
+    anz_mod = len(alle_solarmodule)
+    kwp_gesamt = anz_mod * 0.440
+    modul_flaeche = anz_mod * 1.98
+    brutto_kosten = round((kwp_gesamt * 2150.0) / 100.0) * 100.0 if anz_mod > 0 else 0.0
+    foerderung_eiv = round((kwp_gesamt * 380.0) / 50.0) * 50.0 if anz_mod > 0 else 0.0
+    netto_kosten = max(0.0, brutto_kosten - foerderung_eiv)
+    ersparnis_jahr = round(gesamt_ertrag_kwh * 0.24)
+    amortisation = (netto_kosten / ersparnis_jahr) if ersparnis_jahr > 0 else 0.0
+    co2_ersparnis = round(gesamt_ertrag_kwh * 0.12)
+
+    solar_seite = f"""
+    <div class="page">
+      <div class="accent-bar"></div>
+      <div>
+        <div class="header">
+          <div>
+            <div class="doc-kicker">Solartechnik &amp; Energiekonzept &bull; {daten.adresse}</div>
+            <div class="page-title">Photovoltaik-Analyse &amp; Wirtschaftlichkeit</div>
+          </div>
+          <div class="plan-meta"><strong>Modultyp:</strong> 440 Wp Monokristallin<br><strong>Datum:</strong> {datetime.now().strftime("%d.%m.%Y")}</div>
+        </div>
+        <div class="cad-frame" style="padding:12px;">
+          <div style="font-size:9pt; font-weight:700; color:#1E3A5F; margin-bottom:6px;">Empfohlene Modulbelegung in abgewickelter Dachebene ({anz_mod} Module &bull; {fmt(kwp_gesamt)} kWp)</div>
+          <img src="img_solar.png" style="max-height:285px; max-width:95%;">
+          <div class="cad-stamp">PV-BELEGUNGSPLAN &bull; RANDABSTAND 0.40 M</div>
+        </div>
+        <div class="grid-2" style="margin-top:12px;">
+          <div class="card">
+            <div class="card-title"><span>Technische Kennzahlen</span><span>sonnendach.ch</span></div>
+            <table class="data-table">
+              <tr><td>Anzahl Solarmodule (440 Wp):</td><td class="val">{anz_mod} Stk.</td></tr>
+              <tr><td>Belegte Modulfläche:</td><td class="val">{fmt(modul_flaeche)} m²</td></tr>
+              <tr><td>Installierte Anlagenleistung:</td><td class="val" style="color:#1E3A5F;">{fmt(kwp_gesamt)} kWp</td></tr>
+              <tr><td>Geschätzter Jahresertrag:</td><td class="val" style="color:#059669;">{int(round(gesamt_ertrag_kwh)):,} kWh / Jahr</td></tr>
+              <tr><td>Jährliche CO₂-Einsparung:</td><td class="val">ca. {co2_ersparnis:,} kg CO₂</td></tr>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>Richtpreis &amp; Förderung</span><span>Schweiz (CHF)</span></div>
+            <table class="data-table">
+              <tr><td>Richtpreis Anlage inkl. Montage:</td><td class="val">CHF {int(brutto_kosten):,}.–</td></tr>
+              <tr><td>Abzgl. Pronovo-Einmalvergütung:</td><td class="val" style="color:#059669;">- CHF {int(foerderung_eiv):,}.–</td></tr>
+              <tr><td><b>Netto-Investition (Richtwert):</b></td><td class="val"><b>CHF {int(netto_kosten):,}.–</b></td></tr>
+              <tr><td>Stromersparnis &amp; Vergütung:</td><td class="val">ca. CHF {int(ersparnis_jahr):,}.– / Jahr</td></tr>
+              <tr><td>Geschätzte Amortisation:</td><td class="val">Ø {fmt(amortisation, 1)} Jahre</td></tr>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>KOLLER HOLZBAU GMBH &bull; {daten.adresse} &bull; Unverbindliche Richtwerte (BFE)</span>
+        <span>Plannr. 06 / 06</span>
+      </div>
+    </div>
+    """.replace(",", "'")
+
     ersetzungen = {
         "{{LOGO}}": logo_html, "{{ADRESSE}}": daten.adresse,
         "{{DATUM}}": datetime.now().strftime("%d.%m.%Y"), "{{ANZAHL}}": str(len(dachflaechen)),
@@ -364,55 +443,10 @@ def verarbeite_auftrag(auftrag_id, daten: DachAuftrag):
         "{{GEGENBLECH}}": "0,00", "{{NEIG_ZEILEN}}": neig_zeilen,
         "{{V_TH}}": "".join([f"<th>{v}%</th>" for v in stufen]),
         "{{V_TD}}": "".join([f"<td>{fmt(netto*(1+v/100))}</td>" for v in stufen]),
-        "{{LUFTBILD_SEITE}}": ""
+        "{{LUFTBILD_BOX}}": luftbild_box, "{{SOLAR_SEITE}}": solar_seite
     }
     for k, v in ersetzungen.items():
         html = html.replace(k, v)
-
-    anz_mod = len(alle_solarmodule)
-    kwp_gesamt = anz_mod * 0.440
-    modul_flaeche = anz_mod * 1.98
-    brutto_kosten = round((kwp_gesamt * 2150.0) / 100.0) * 100.0 if anz_mod > 0 else 0.0
-    foerderung_eiv = round((kwp_gesamt * 380.0) / 50.0) * 50.0 if anz_mod > 0 else 0.0
-    netto_kosten = max(0.0, brutto_kosten - foerderung_eiv)
-    ersparnis_jahr = round(gesamt_ertrag_kwh * 0.24)
-    amortisation = (netto_kosten / ersparnis_jahr) if ersparnis_jahr > 0 else 0.0
-
-    solar_seite = f"""
-    <div class="page">
-      <div class="red-stripe"></div>
-      <div class="header">{logo_html}<div class="page-title">Photovoltaik-Analyse &amp; Wirtschaftlichkeit</div></div>
-      <div class="card" style="text-align:center; padding:12px;">
-        <div style="font-size:10pt; font-weight:700; color:#1E3A8A; margin-bottom:6px;">Empfohlene Modulbelegung ({anz_mod} Hochleistungsmodule à 440 Wp)</div>
-        <img src="img_solar.png" style="max-height:310px; max-width:95%;">
-      </div>
-      <div class="grid-2" style="margin-top:12px;">
-        <div class="card">
-          <div class="card-title">TECHNISCHE KENNZAHLEN (SONNENDACH.CH)</div>
-          <table class="data-table">
-            <tr><td>Anzahl Solarmodule (440 Wp):</td><td class="val">{anz_mod} Stk.</td></tr>
-            <tr><td>Belegte Modulfläche:</td><td class="val">{fmt(modul_flaeche)} m²</td></tr>
-            <tr><td>Installierte Anlagenleistung:</td><td class="val" style="color:#1E3A8A;">{fmt(kwp_gesamt)} kWp</td></tr>
-            <tr><td>Geschätzter Jahresertrag:</td><td class="val" style="color:#008D36;">{int(round(gesamt_ertrag_kwh)):,} kWh / Jahr</td></tr>
-          </table>
-        </div>
-        <div class="card">
-          <div class="card-title">RICHTPREIS &amp; FÖRDERUNG (SCHWEIZ)</div>
-          <table class="data-table">
-            <tr><td>Richtpreis Anlage inkl. Montage:</td><td class="val">CHF {int(brutto_kosten):,}.–</td></tr>
-            <tr><td>Abzgl. Pronovo-Einmalvergütung (EIV):</td><td class="val" style="color:#008D36;">- CHF {int(foerderung_eiv):,}.–</td></tr>
-            <tr><td><b>Netto-Investition (Richtwert):</b></td><td class="val"><b>CHF {int(netto_kosten):,}.–</b></td></tr>
-            <tr><td>Stromersparnis &amp; Vergütung / Jahr:</td><td class="val">ca. CHF {int(ersparnis_jahr):,}.– (Ø {fmt(amortisation, 1)} J.)</td></tr>
-          </table>
-        </div>
-      </div>
-      <div style="font-size:8pt; color:#666; margin-top:8px;">Hinweis: Unverbindliche Richtwerte auf Basis der amtlichen Sonnendach.ch-Daten (BFE). Gerne erstellen wir Ihnen eine exakte Offerte für Aufdach- oder Indach-Solaranlagen.</div>
-      <div class="footer"><span>{daten.adresse} | {datetime.now().strftime("%d.%m.%Y")}</span><span>Seite 9</span></div>
-    </div>
-    """.replace(",", "'")
-
-    html = html.replace("</body>", solar_seite + "\n</body>")
-
     for img_name in ["img_clean.png", "img_neigung.png", "img_flaeche.png", "img_kanten.png", "img_buchstaben.png", "img_3d_sw.png", "img_3d_so.png", "img_3d_nw.png", "img_3d_no.png", "img_solar.png"]:
         p_img = os.path.join(work_dir, img_name)
         if os.path.exists(p_img):
@@ -464,16 +498,18 @@ def download_seite(auftrag_id: str):
     hat_pdf = os.path.exists(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))
     hat_dxf = os.path.exists(os.path.join(work_dir, "Dachmodell_3D.dxf"))
 
-    pdf_btn = f'<p><a href="/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. Dach- &amp; Solarbericht (PDF) herunterladen</a></p>' if hat_pdf else f'<p><a href="/file/{auftrag_id}/bericht.html" target="_blank" style="display:inline-block; background:#D31118; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">1. Bericht öffnen &amp; als PDF speichern (Strg+P)</a></p>'
-    dxf_btn = f'<p><a href="/file/{auftrag_id}/Dachmodell_3D.dxf" style="display:inline-block; background:#008D36; color:#fff; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">2. 3D-CAD-Modell (DXF) herunterladen</a></p>' if hat_dxf else '<p style="color:#D31118;">DXF-Datei konnte nicht erstellt werden.</p>'
+    pdf_btn = f'<p><a href="/file/{auftrag_id}/KollerHolzbau_Dachbericht.pdf" style="display:inline-block; background:#1E3A5F; color:#fff; padding:13px 26px; text-decoration:none; border-radius:6px; font-weight:bold;">1. Architektur-Dachbericht (PDF) herunterladen</a></p>' if hat_pdf else f'<p><a href="/file/{auftrag_id}/bericht.html" target="_blank" style="display:inline-block; background:#1E3A5F; color:#fff; padding:13px 26px; text-decoration:none; border-radius:6px; font-weight:bold;">1. Bericht öffnen &amp; als PDF speichern (Strg+P)</a></p>'
+    dxf_btn = f'<p><a href="/file/{auftrag_id}/Dachmodell_3D.dxf" style="display:inline-block; background:#475569; color:#fff; padding:13px 26px; text-decoration:none; border-radius:6px; font-weight:bold;">2. 3D-CAD-Modell (DXF) herunterladen</a></p>' if hat_dxf else '<p style="color:#1E3A5F;">DXF-Datei konnte nicht erstellt werden.</p>'
 
     return f"""
-    <html><body style="font-family:Arial; text-align:center; padding:50px; background:#F4F5F7;">
-      <div style="background:#fff; max-width:500px; margin:auto; padding:30px; border-radius:8px; border-top:4px solid #D31118; box-shadow:0 2px 10px rgba(0,0,0,0.08);">
-        <h2>Ihr Dach- &amp; Solarbericht ist bereit!</h2>
+    <html><body style="font-family:'Segoe UI',Arial; text-align:center; padding:50px; background:#0F172A; color:#fff;">
+      <div style="background:#fff; color:#1E293B; max-width:520px; margin:auto; padding:34px; border-radius:8px; border-top:5px solid #1E3A5F; box-shadow:0 10px 30px rgba(0,0,0,0.3);">
+        <div style="font-size:11px; font-weight:700; color:#475569; letter-spacing:1.5px; text-transform:uppercase;">KOLLER HOLZBAU GMBH</div>
+        <h2 style="margin-top:6px; color:#1E3A5F;">Ihr Architektur-Dachbericht ist bereit</h2>
+        <p style="color:#475569; font-size:14px;">Alle 6 Planseiten inkl. schattierter 3D-Visualisierung, Solar-Analyse und 3D-DXF wurden generiert.</p>
         {pdf_btn}
         {dxf_btn}
-        <p style="margin-top:24px;"><a href="/" style="color:#555; font-size:13px;">&larr; Weiteres Dach berechnen</a></p>
+        <p style="margin-top:26px;"><a href="/" style="color:#475569; font-size:13px;">&larr; Neues Projekt starten</a></p>
       </div>
     </body></html>
     """

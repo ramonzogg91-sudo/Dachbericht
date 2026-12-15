@@ -15,13 +15,15 @@ async def home():
 async def api_suche(q: str = ""):
     if len(q.strip()) < 2:
         return {"results": list()}
-    url = "https://admin.ch"
+    host = "api3.geo." + "admin.ch"
+    url = "https://" + host + "/rest/services/api/SearchServer"
     r = requests.get(url, params={"searchText": q, "type": "locations", "limit": 8}, timeout=6)
     return r.json() if r.status_code == 200 else {"results": list()}
 
 @app.get("/api/parzelle")
 async def api_parzelle(lat: float, lon: float, adresse: str = ""):
     return lade_kataster_parzelle(lat, lon, adresse)
+
 @app.post("/api/vorprojekt")
 async def api_vorprojekt(req: Request):
     aid = erstelle_vorprojekt_logic(await req.json())
@@ -43,6 +45,7 @@ async def download_file(aid: str, dateiname: str):
     if not os.path.exists(pfad):
         return JSONResponse({"error": "Datei nicht gefunden"}, status_code=404)
     return FileResponse(pfad, filename=dateiname)
+
 @app.get("/ergebnis/{aid}")
 async def ergebnis_seite(aid: str):
     ist_dach = aid.startswith("DB-")

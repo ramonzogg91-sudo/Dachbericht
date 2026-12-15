@@ -40,8 +40,6 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     }
     try:
         e0, n0 = wgs84_zu_lv95(lat, lon)
-
-        # 1. Amtlicher Schweizer & St. Galler ÖREB-Kataster (liefert EGRID, Parzellennummer & exakte Grenzgeometrie)
         for base_oe in ["https://" + "oereb." + "sg.ch", "https://" + "oereb.geo." + "admin.ch"]:
             try:
                 r_eg = requests.get(f"{base_oe}/getegrid/json/?EN={e0:.1f},{n0:.1f}", headers=HEADERS, timeout=7)
@@ -77,7 +75,6 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
             except Exception:
                 continue
 
-        # 2. Fallback: Schweizer Bundes-WFS (geodienste.ch) & Gebäude-Adress-Lookup
         if len(info["polygon"]) < 3:
             wfs_url = "https://" + "geodienste." + "ch/db/av_0/deu"
             p_wfs = {
@@ -101,7 +98,6 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
                             if props.get("egris_egrid") or props.get("egrid"): info["egrid"] = str(props.get("egris_egrid") or props.get("egrid"))
                             break
 
-        # 3. Adresse & Gewässerschutz über geo.admin.ch ermitteln
         url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
         p_id = {
             "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
@@ -176,9 +172,9 @@ def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaess
 
 def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform, winkel):
     fig = plt.figure(figsize=(5.5, 4.4), dpi=180)
-    ax = fig.add_subplot(111, projection="3d")
+    ax = fig.add_subplot(111, projection="3d", computed_zorder=False)
     px, py = parz_poly.exterior.xy
-    ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#BBF7D0", edgecolor="#15803D", linewidths=1.2))
+    ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#DCFCE7", edgecolor="#15803D", linewidths=1.3, zorder=1))
 
     cx, cy = geb_poly.centroid.x, geb_poly.centroid.y
     g_lok = rotate(geb_poly, -winkel, origin=(cx, cy))
@@ -189,27 +185,26 @@ def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform, winkel
     def rot_3d(pts):
         return np.array([[rotate(Point(x, y), winkel, origin=(cx, cy)).x, rotate(Point(x, y), winkel, origin=(cx, cy)).y, z] for x, y, z in pts], dtype=float)
 
-    schatten = [rot_3d([[x0+0.8, y0-0.5, 0.02], [x1+1.6, y0-0.5, 0.02], [x1+1.6, y1+1.4, 0.02], [x0+0.8, y1+1.4, 0.02]])]
+    schatten = [rot_3d([[x0+0.8, y0-0.5, 0.02], [x1+1.8, y0-0.5, 0.02], [x1+1.8, y1+1.5, 0.02], [x0+0.8, y1+1.5, 0.02]])]
+    terrasse = [rot_3d([[x0, y0-2.6, 0.10], [x1, y0-2.6, 0.10], [x1, y0, 0.10], [x0, y0, 0.10]])]
     sockel = [
         rot_3d([[x0, y0, 0], [x1, y0, 0], [x1, y0, 0.35], [x0, y0, 0.35]]),
-        rot_3d([[x1, y0, 0], [x1, y1, 0], [x1, y1, 0.35], [x1, y0, 0.35]]),
         rot_3d([[x0, y1, 0], [x0, y0, 0], [x0, y0, 0.35], [x0, y1, 0.35]])
     ]
     waende = [
-        rot_3d([[x0, y0, 0.35], [x1, y0, 0.35], [x1, y0, th], [x0, y0, th]]),
-        rot_3d([[x1, y0, 0.35], [x1, y1, 0.35], [x1, y1, th], [x1, y0, th]]),
         rot_3d([[x1, y1, 0.35], [x0, y1, 0.35], [x0, y1, th], [x1, y1, th]]),
-        rot_3d([[x0, y1, 0.35], [x0, y0, 0.35], [x0, y0, th], [x0, y1, th]])
+        rot_3d([[x1, y0, 0.35], [x1, y1, 0.35], [x1, y1, th], [x1, y0, th]]),
+        rot_3d([[x0, y1, 0.35], [x0, y0, 0.35], [x0, y0, th], [x0, y1, th]]),
+        rot_3d([[x0, y0, 0.35], [x1, y0, 0.35], [x1, y0, th], [x0, y0, th]])
     ]
-    terrasse = [rot_3d([[x0, y0-2.6, 0.12], [x1, y0-2.6, 0.12], [x1, y0, 0.12], [x0, y0, 0.12]])]
     fenster = list()
     w_len, h_len = x1 - x0, y1 - y0
     for g in range(geschosse):
-        z_u, z_o = g * 2.85 + 0.50, g * 2.85 + 2.60
+        z_u, z_o = g * 2.85 + 0.55, g * 2.85 + 2.55
         for fx in [x0 + w_len*0.12, x0 + w_len*0.41, x0 + w_len*0.70]:
-            fenster.append(rot_3d([[fx, y0-0.04, z_u], [fx+w_len*0.18, y0-0.04, z_u], [fx+w_len*0.18, y0-0.04, z_o], [fx, y0-0.04, z_o]]))
+            fenster.append(rot_3d([[fx, y0-0.05, z_u], [fx+w_len*0.18, y0-0.05, z_u], [fx+w_len*0.18, y0-0.05, z_o], [fx, y0-0.05, z_o]]))
         for fy in [y0 + h_len*0.20, y0 + h_len*0.58]:
-            fenster.append(rot_3d([[x0-0.04, fy, z_u], [x0-0.04, fy+h_len*0.22, z_u], [x0-0.04, fy+h_len*0.22, z_o], [x0-0.04, fy, z_o]]))
+            fenster.append(rot_3d([[x0-0.05, fy, z_u], [x0-0.05, fy+h_len*0.22, z_u], [x0-0.05, fy+h_len*0.22, z_o], [x0-0.05, fy, z_o]]))
 
     dx0, dy0, dx1, dy1, ym = x0 - 0.70, y0 - 0.70, x1 + 0.70, y1 + 0.70, (y0 + y1) / 2.0
     if dachform == "flachdach":
@@ -217,22 +212,22 @@ def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform, winkel
         giebel = list()
     else:
         daecher = [
-            rot_3d([[dx0, dy0, th], [dx1, dy0, th], [dx1, ym, fh], [dx0, ym, fh]]),
-            rot_3d([[dx1, dy1, th], [dx0, dy1, th], [dx0, ym, fh], [dx1, ym, fh]])
+            rot_3d([[dx1, dy1, th], [dx0, dy1, th], [dx0, ym, fh], [dx1, ym, fh]]),
+            rot_3d([[dx0, dy0, th], [dx1, dy0, th], [dx1, ym, fh], [dx0, ym, fh]])
         ]
         giebel = [
-            rot_3d([[x0, y0, th], [x0, y1, th], [x0, ym, fh]]),
-            rot_3d([[x1, y0, th], [x1, y1, th], [x1, ym, fh]])
+            rot_3d([[x1, y0, th], [x1, y1, th], [x1, ym, fh]]),
+            rot_3d([[x0, y0, th], [x0, y1, th], [x0, ym, fh]])
         ]
 
-    ax.add_collection3d(Poly3DCollection(schatten, facecolors=["#86EFAC"], edgecolors="none", alpha=0.85))
-    ax.add_collection3d(Poly3DCollection(terrasse, facecolors=["#D6C7B2"], edgecolors="#78716C", linewidths=0.8))
-    ax.add_collection3d(Poly3DCollection(sockel, facecolors=["#94A3B8"], edgecolors="#475569", linewidths=0.6))
-    ax.add_collection3d(Poly3DCollection(waende, facecolors=["#DFB47B", "#C8965A", "#B58348", "#D4A36A"], edgecolors="#5C3A21", linewidths=0.8))
+    ax.add_collection3d(Poly3DCollection(schatten, facecolors=["#86EFAC"], edgecolors="none", zorder=2))
+    ax.add_collection3d(Poly3DCollection(terrasse, facecolors=["#D6C7B2"], edgecolors="#78716C", linewidths=0.8, zorder=3))
+    ax.add_collection3d(Poly3DCollection(sockel, facecolors=["#94A3B8"], edgecolors="#475569", linewidths=0.7, zorder=4))
+    ax.add_collection3d(Poly3DCollection(waende, facecolors=["#B58348", "#C8965A", "#D4A36A", "#E2B880"], edgecolors="#5C3A21", linewidths=0.9, zorder=5))
     if giebel:
-        ax.add_collection3d(Poly3DCollection(giebel, facecolors=["#D4A36A", "#C8965A"], edgecolors="#5C3A21", linewidths=0.8))
-    ax.add_collection3d(Poly3DCollection(fenster, facecolors=["#1E293B"], edgecolors="#F8FAFC", linewidths=0.9))
-    ax.add_collection3d(Poly3DCollection(daecher, facecolors=["#3F3F46", "#27272A"], edgecolors="#09090B", linewidths=1.0))
+        ax.add_collection3d(Poly3DCollection(giebel, facecolors=["#C8965A", "#D4A36A"], edgecolors="#5C3A21", linewidths=0.9, zorder=6))
+    ax.add_collection3d(Poly3DCollection(fenster, facecolors=["#1E293B"], edgecolors="#F8FAFC", linewidths=0.9, zorder=7))
+    ax.add_collection3d(Poly3DCollection(daecher, facecolors=["#27272A", "#3F3F46"], edgecolors="#09090B", linewidths=1.1, zorder=8))
 
     px0, py0, px1, py1 = parz_poly.bounds
     ax.set_xlim(px0 - 1.0, px1 + 1.0); ax.set_ylim(py0 - 1.0, py1 + 1.0); ax.set_zlim(0, fh + 1.2)
@@ -310,18 +305,22 @@ def erstelle_vorprojekt_logic(body: dict):
             for fc in daecher: msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": "06_DACH"})
 
         s_html = (
-            f'\x3cdiv class="page"\x3e\x3cdiv\x3e\x3cdiv class="top-bar"\x3e\x3cdiv class="brand"\x3eKOLLER HOLZBAU STUDIO\x3c/div\x3e'
+            f'\x3cdiv class="page"\x3e\x3cdiv class="top-bar"\x3e\x3cdiv class="brand"\x3eKOLLER HOLZBAU STUDIO\x3c/div\x3e'
             f'\x3cdiv class="sub-brand"\x3eÖREB- & Baureglement-Studie | {datetime.now().strftime("%d.%m.%Y")}\x3c/div\x3e\x3c/div\x3e'
             f'\x3ch1 class="title"\x3e{titel}\x3c/h1\x3e\x3cdiv class="meta"\x3e\x3cstrong\x3eStandort:\x3c/strong\x3e {adresse} | EGRID: {kat["egrid"]} | Parzelle {kat["nummer"]} ({kat["gemeinde"]})\x3c/div\x3e'
-            f'\x3cdiv class="kpi-grid"\x3e\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{parz_fl:.0f} / {max_bgf:.0f} m²\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eParzelle / Max. BGF\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf:.0f} m² (AZ {bgf/parz_fl:.2f})\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eProjektierte BGF\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf*3.15:.0f} m³\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eVolumen SIA 416\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3eCHF {int(kosten):,}.00\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eRichtpreis Holzbau\x3c/div\x3e\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="plan-grid"\x3e\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3eGrundriss EG auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{gr_b64}"\x3e\x3c/div\x3e'
-            f'\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3e3D-Architektur-Visualisierung auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{v3d_b64}"\x3e\x3c/div\x3e\x3c/div\x3e'
+            f'\x3ctable class="kpi-table"\x3e\x3ctr\x3e'
+            f'\x3ctd class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{parz_fl:.0f} / {max_bgf:.0f} m²\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eParzelle / Max. BGF\x3c/div\x3e\x3c/td\x3e'
+            f'\x3ctd class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf:.0f} m² (AZ {bgf/parz_fl:.2f})\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eProjektierte BGF\x3c/div\x3e\x3c/td\x3e'
+            f'\x3ctd class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf*3.15:.0f} m³\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eVolumen SIA 416\x3c/div\x3e\x3c/td\x3e'
+            f'\x3ctd class="kpi"\x3e\x3cdiv class="kpi-val"\x3eCHF {int(kosten):,}.00\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eRichtpreis Holzbau\x3c/div\x3e\x3c/td\x3e'
+            f'\x3c/tr\x3e\x3c/table\x3e'
+            f'\x3ctable class="plan-table"\x3e\x3ctr\x3e'
+            f'\x3ctd class="plan-box"\x3e\x3cdiv class="plan-caption"\x3eGrundriss EG auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{gr_b64}"\x3e\x3c/td\x3e'
+            f'\x3ctd class="plan-box"\x3e\x3cdiv class="plan-caption"\x3e3D-Architektur-Visualisierung auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{v3d_b64}"\x3e\x3c/td\x3e'
+            f'\x3c/tr\x3e\x3c/table\x3e'
             f'\x3cdiv class="law-box"\x3e\x3cstrong\x3eBaureglement {kat["gemeinde"]} ({reg["name"]}):\x3c/strong\x3e '
             f'AZ max. {reg["az"]} | Kleiner/Grosser GA: {reg["ga_k"]} m / {reg["ga_g"]} m | Gebäudehöhe max. {reg["gh"]} m | Firsthöhe max. {reg["fh"]} m | Gebäudelänge max. {reg["gl"]} m | Lärm: {reg["es"]}\x3cbr\x3e'
-            f'\x3cstrong\x3eÖREB-Kataster & Gewässerschutz:\x3c/strong\x3e {kat["gewaesserraum"]} ({kat["gewaesserschutzbereich"]}) | Naturgefahren: {kat["naturgefahren"]} | Betroffene ÖREB-Themen: {kat["oereb_themen"]}\x3c/div\x3e\x3c/div\x3e'
+            f'\x3cstrong\x3eÖREB-Kataster & Gewässerschutz:\x3c/strong\x3e {kat["gewaesserraum"]} ({kat["gewaesserschutzbereich"]}) | Naturgefahren: {kat["naturgefahren"]} | Betroffene ÖREB-Themen: {kat["oereb_themen"]}\x3c/div\x3e'
             f'\x3cdiv class="footer"\x3e\x3cspan\x3eKOLLER HOLZBAU GMBH | {beschr}\x3c/span\x3e\x3cspan\x3eVariante {idx+1} von 3\x3c/span\x3e\x3c/div\x3e\x3c/div\x3e'
         ).replace(",", "'")
         seiten.append(s_html)

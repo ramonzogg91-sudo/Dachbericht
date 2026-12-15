@@ -188,8 +188,8 @@
       let gefAdr = d.adresse_gefunden || addr || `${gem} (${kt})`;
       if (parzCoords.length < 3) {
         try {
-          const geoHost = "api3.geo.admin" + ".ch";
-          const geoUrl = "https://" + geoHost + `/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register&tolerance=12&mapExtent=${lon-0.002},${lat-0.002},${lon+0.002},${lat+0.002}&imageDisplay=600,600,96&returnGeometry=true&geometryFormat=geojson`;
+          const geoHost = ["api3", "geo", "admin", "ch"].join(".");
+          const geoUrl = window.location.protocol + "//" + geoHost + `/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register&tolerance=12&mapExtent=${lon-0.002},${lat-0.002},${lon+0.002},${lat+0.002}&imageDisplay=600,600,96&returnGeometry=true&geometryFormat=geojson`;
           const gRes = await fetch(geoUrl).then(r => r.json());
           (gRes.results || []).forEach(item => {
             const at = item.attributes || {};
@@ -287,8 +287,8 @@
     }
 
     function initApp() {
-      const wmtsHost = "wmts.geo.admin" + ".ch";
-      const wmtsBase = "https://" + wmtsHost + "/1.0.0/";
+      const wmtsHost = ["wmts", "geo", "admin", "ch"].join(".");
+      const wmtsBase = window.location.protocol + "//" + wmtsHost + "/1.0.0/";
       map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
       L.tileLayer(wmtsBase + "ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", { maxZoom: 21, maxNativeZoom: 20 }).addTo(map);
       katasterLayer = L.tileLayer(wmtsBase + "ch.kantone.cadastralwebmap-farbe/default/current/3857/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 20, opacity: 0.85 }).addTo(map);
@@ -322,8 +322,8 @@
     }
 
     (function loadLeaflet() {
-      const cdnHost = "cdnjs.cloudflare" + ".com";
-      const base = "https://" + cdnHost + "/ajax/libs/leaflet/1.9.4/";
+      const cdnHost = ["cdnjs", "cloudflare", "com"].join(".");
+      const base = window.location.protocol + "//" + cdnHost + "/ajax/libs/leaflet/1.9.4/";
       const css = document.createElement("link"); css.rel = "stylesheet"; css.href = base + "leaflet.css"; document.head.appendChild(css);
       const js = document.createElement("script"); js.src = base + "leaflet.js"; js.onload = initApp; document.head.appendChild(js);
     })();

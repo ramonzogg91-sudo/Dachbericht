@@ -182,19 +182,54 @@
       }
     }
 
+    function flaecheAusPolygon(pts, lat) {
+      if (!pts || pts.length < 3) return 0;
+      const mLat = 111132.0, mLon = 111320.0 * Math.cos(lat * Math.PI / 180.0);
+      let s = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p1 = pts.at(i), p2 = pts.at((i + 1) % pts.length);
+        s += (p1.at(1) * mLon) * (p2.at(0) * mLat) - (p2.at(1) * mLon) * (p1.at(0) * mLat);
+      }
+      return Math.round(Math.abs(s) * 0.5 * 10) / 10;
+    }
+
     async function waehleStandort(lat, lon, addr, zentrieren) {
       curLat = lat; curLon = lon;
       if (zentrieren) map.setView([lat, lon], 19);
       document.getElementById("panel-sub").innerText = "Parzelle wird geladen...";
       const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr || "")}`).then(r => r.json());
-      curAddr = d.adresse_gefunden || addr || `${d.gemeinde} (${d.kanton})`;
+      parzCoords = d.polygon || new Array();
+      parzArea = d.flaeche || 0;
+      let nr = d.nummer || "-", egrid = d.egrid || "-", gem = d.gemeinde || "Wartau", kt = d.kanton || "SG";
+      let gefAdr = d.adresse_gefunden || addr || `${gem} (${kt})`;
+
+      if (parzCoords.length < 3) {
+        try {
+          const geoUrl = "https://" + "api3.geo." + `admin.ch/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register&tolerance=12&mapExtent=${lon-0.002},${lat-0.002},${lon+0.002},${lat+0.002}&imageDisplay=600,600,96&returnGeometry=true&geometryFormat=geojson`;
+          const gRes = await fetch(geoUrl).then(r => r.json());
+          (gRes.results || new Array()).forEach(item => {
+            const at = item.attributes || {};
+            if (at.strname_deinr) gefAdr = `${at.strname_deinr}, ${at.dplz4 || ""} ${at.dplzname || ""}`.trim();
+            if (at.ggdename) gem = at.ggdename;
+            const gm = item.geometry || {};
+            const ring = gm.type === "Polygon" ? (gm.coordinates || new Array()).at(0) : (gm.type === "MultiPolygon" ? ((gm.coordinates || new Array()).at(0) || new Array()).at(0) : null);
+            if (ring && ring.length >= 4 && parzCoords.length < 3) {
+              parzCoords = ring.map(p => [p.at(1), p.at(0)]);
+              parzArea = flaecheAusPolygon(parzCoords, lat);
+              if (at.number) nr = String(at.number);
+              if (at.egris_egrid) egrid = String(at.egris_egrid);
+            }
+          });
+        } catch (e) {}
+      }
+
+      curAddr = gefAdr;
       document.getElementById("panel-sub").innerText = curAddr;
-      parzCoords = d.polygon || new Array(); parzArea = d.flaeche || 0;
       document.getElementById("kpi-flaeche").innerText = parzArea > 0 ? parzArea + " m²" : "–";
-      document.getElementById("meta-nr").innerText = d.nummer + " / " + d.egrid;
-      document.getElementById("meta-ort").innerText = d.gemeinde + " (" + d.kanton + ")";
-      document.getElementById("meta-gew").innerText = d.gewaesserraum;
-      document.getElementById("meta-nat").innerText = d.naturgefahren;
+      document.getElementById("meta-nr").innerText = nr + " / " + egrid;
+      document.getElementById("meta-ort").innerText = gem + " (" + kt + ")";
+      document.getElementById("meta-gew").innerText = d.gewaesserraum || "Frei";
+      document.getElementById("meta-nat").innerText = d.naturgefahren || "Keine / Gering";
       zeichneParzelle(); berechnePotenzial();
     }
 
@@ -202,11 +237,11 @@
       if (parzPoly) map.removeLayer(parzPoly);
       parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = new Array();
       if (parzCoords.length < 3) return;
-      parzPoly = L.polygon(parzCoords, { color: "#EA580C", weight: 2.5, fillColor: "#EA580C", fillOpacity: 0.14 }).addTo(map);
+      parzPoly = L.polygon(parzCoords, { color: "#EA580C", weight: 2.5, fillColor: "#EA580C", fillOpacity: 0.16 }).addTo(map);
       if (editParz) {
         parzCoords.forEach((pt, idx) => {
           const mk = L.marker(pt, { draggable: true }).addTo(map);
-          mk.on("drag", e => { const p = e.target.getLatLng(); parzCoords.splice(idx, 1, [p.lat, p.lng]); parzPoly.setLatLngs(parzCoords); });
+          mk.on("drag", e => { const p = e.target.getLatLng(); parzCoords.splice(idx, 1, [p.lat, p.lng]); parzPoly.setLatLngs(parzCoords); parzArea = flaecheAusPolygon(parzCoords, curLat); document.getElementById("kpi-flaeche").innerText = parzArea + " m²"; berechnePotenzial(); });
           parzMarkers.push(mk);
         });
       }
@@ -251,15 +286,13 @@
           window.location.href = res.checkout_url;
         } else {
           if (!roofFaces.length) { alert("Bitte zuerst eine Dachfläche einzeichnen."); return; }
-          const res = await fetch("/api/create-checkout", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ adresse: curAddr, lat: curLat, lon: curLon, flaechen: roofFaces })
-          }).then(r => r.json());
-          window.location.href = res.checkout_url;
-        }
-      } finally { btn.disabled = false; setMode(mode); }
-    }
-    waehleStandort(curLat, curLon, curAddr, true);
-  </script>
-</body>
-</html>
+const res = await fetch("/api/create-checkout",
+{
+method: "POST", headers: { "Content-Type": "application/json" },
+body: JSON.stringify({ adresse: curAddr, lat: curLat, lon: curLon, flaechen: roofFaces })
+}).then(r => r.json());
+window.location.href = res.checkout_url;
+}
+} finally { btn.disabled = false; setMode(mode); }
+}
+waehleStandort(curLat, curLon, curAddr, true);

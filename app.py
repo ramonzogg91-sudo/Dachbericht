@@ -11,14 +11,6 @@ async def home():
     with open("index.html", "r", encoding="utf-8") as f:
         return HTMLResponse(f.read())
 
-@app.get("/leaflet.css")
-async def leaflet_css():
-    return FileResponse("leaflet.css", media_type="text/css")
-
-@app.get("/leaflet.js")
-async def leaflet_js():
-    return FileResponse("leaflet.js", media_type="application/javascript")
-
 @app.get("/api/suche")
 async def api_suche(q: str = ""):
     if len(q.strip()) < 2:

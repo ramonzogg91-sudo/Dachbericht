@@ -3,7 +3,7 @@ from datetime import datetime
 import numpy as np
 import ezdxf
 from weasyprint import HTML as WeasyHTML
-from shapely.geometry import Polygon, Point, box
+from shapely.geometry import Polygon, box
 from shapely.affinity import rotate
 import matplotlib
 matplotlib.use("Agg")
@@ -41,12 +41,7 @@ def berechne_dach_flaechen(flaechen_raw, lat, lon, neigung_deg=28.0):
         module_anz = max(1, int((geneigt_fl * 0.78) / 1.95))
         kwp = module_anz * 0.435
         kwh = kwp * 1020.0 * faktor_sol
-        ergebnisse.append({
-            "nr": idx + 1, "poly": poly_m, "winkel": winkel, "richtung": richtung,
-            "grund_fl": round(grund_fl, 1), "geneigt_fl": round(geneigt_fl, 1),
-            "module": module_anz, "kwp": round(kwp, 2), "kwh": round(kwh, 0),
-            "kanten": kanten, "neigung": neigung_deg
-        })
+        ergebnisse.append({"nr": idx + 1, "poly": poly_m, "winkel": winkel, "richtung": richtung, "grund_fl": round(grund_fl, 1), "geneigt_fl": round(geneigt_fl, 1), "module": module_anz, "kwp": round(kwp, 2), "kwh": round(kwh, 0), "kanten": kanten, "neigung": neigung_deg})
     return ergebnisse
 def zeichne_dach_plaene(work_dir, flaechen):
     fig, ax = plt.subplots(figsize=(5.6, 4.6), dpi=180)
@@ -99,7 +94,9 @@ def erstelle_dachbericht_logic(body: dict):
     os.makedirs(work_dir, exist_ok=True)
 
     doc = ezdxf.new("R2010"); doc.header["$INSUNITS"] = 6; msp = doc.modelspace()
-    doc.layers.add("01_DACH_TRAUFE", color=3); doc.layers.add("02_DACH_3D", color=1); doc.layers.add("03_PV_MODULE", color=5)
+    doc.layers.add("01_DACH_TRAUFE", color=3)
+    doc.layers.add("02_DACH_3D", color=1)
+    doc.layers.add("03_PV_MODULE", color=5)
     for f in flaechen:
         coords = list(f["poly"].exterior.coords)
         msp.add_lwpolyline(coords, close=True, dxfattribs={"layer": "01_DACH_TRAUFE"})
@@ -119,16 +116,30 @@ def erstelle_dachbericht_logic(body: dict):
     inv_pv = round((tot_kwp * 1850.0) / 500.0) * 500.0
     ersparnis = round(tot_kwh * 0.24, 0)
     datum = datetime.now().strftime("%d.%m.%Y")
+    k1 = t_dach("td", t_dach("div", f"{tot_fl:.1f} m²", 'class="kpi-val"') + t_dach("div", "Dachfläche geneigt", 'class="kpi-lbl"'), 'class="kpi"')
+    k2 = t_dach("td", t_dach("div", f"{tot_mod} Stk. ({tot_kwp:.1f} kWp)", 'class="kpi-val"') + t_dach("div", "PV-Anlage (435 Wp)", 'class="kpi-lbl"'), 'class="kpi"')
+    k3 = t_dach("td", t_dach("div", f"{int(tot_kwh):,} kWh/a", 'class="kpi-val"') + t_dach("div", "Solarertrag / Jahr", 'class="kpi-lbl"'), 'class="kpi"')
+    k4 = t_dach("td", t_dach("div", f"CHF {int(ersparnis):,}.-/a", 'class="kpi-val"') + t_dach("div", "Stromkosten-Ersparnis", 'class="kpi-lbl"'), 'class="kpi"')
+    kpis = t_dach("tr", k1 + k2 + k3 + k4)
 
-    kpis = t_dach("tr", t_dach("td", t_dach("div", f"{tot_fl:.1f} m²", 'class="kpi-val"') + t_dach("div", "Dachfläche geneigt", 'class="kpi-lbl"'), 'class="kpi"') + t_dach("td", t_dach("div", f"{tot_mod} Stk. ({tot_kwp:.1f} kWp)", 'class="kpi-val"') + t_dach("div", "PV-Anlage (435 Wp)", 'class="kpi-lbl"'), 'class="kpi"') + t_dach("td", t_dach("div", f"{int(tot_kwh):,} kWh/a", 'class="kpi-val"') + t_dach("div", "Solarertrag / Jahr", 'class="kpi-lbl"'), 'class="kpi"') + t_dach("td", t_dach("div", f"CHF {int(ersparnis):,}.-/a", 'class="kpi-val"') + t_dach("div", "Stromkosten-Ersparnis", 'class="kpi-lbl"'), 'class="kpi"'))
     img1 = chr(60) + 'img src="dach_plan.png" style="width:235px;height:200px;"' + chr(62)
     img2 = chr(60) + 'img src="dach_3d.png" style="width:235px;height:200px;"' + chr(62)
-    plaene = t_dach("tr", t_dach("td", t_dach("div", "Dach-Aufmassplan & PV-Modulbelegung", 'class="plan-caption"') + img1, 'class="plan-box"') + t_dach("td", t_dach("div", "3D-Dachmodell & Neigung", 'class="plan-caption"') + img2, 'class="plan-box"'))
+    p1 = t_dach("td", t_dach("div", "Dach-Aufmassplan & PV-Modulbelegung", 'class="plan-caption"') + img1, 'class="plan-box"')
+    p2 = t_dach("td", t_dach("div", "3D-Dachmodell & Neigung", 'class="plan-caption"') + img2, 'class="plan-box"')
+    plaene = t_dach("tr", p1 + p2)
+
     rows = t_dach("tr", t_dach("th", "Dachfläche") + t_dach("th", "Ausrichtung") + t_dach("th", "Grundriss / Geneigt") + t_dach("th", "Kantenlängen (m)") + t_dach("th", "PV-Module & Ertrag"))
     for f in flaechen:
         rows += t_dach("tr", t_dach("td", f"Fläche {f['nr']}") + t_dach("td", f"{f['richtung']} ({f['neigung']:.0f}°)") + t_dach("td", f"{f['grund_fl']} / {f['geneigt_fl']} m²") + t_dach("td", " · ".join(str(k) for k in f["kanten"])) + t_dach("td", f"{f['module']} Stk. · {f['kwp']} kWp · {int(f['kwh'])} kWh/a"))
-    solar_info = t_dach("tr", t_dach("td", t_dach("strong", "PV-System & Richtpreis"), 'style="width:32%;"') + t_dach("td", f"{tot_mod} Hochleistungs-Glas-Glas-Module (435 Wp) · Richtpreis inkl. Wechselrichter & Montage: CHF {int(inv_pv):,}.00 (abzgl. Pronovo-Einmalvergütung)")) + t_dach("tr", t_dach("td", t_dach("strong", "CO₂-Einsparung & Autarkie")) + t_dach("td", f"Ca. {int(tot_kwh * 0.42):,} kg CO₂-Ersparnis pro Jahr · Ideal kombinierbar mit Wärmepumpe & E-Mobilität"))
-    seite = t_dach("div", t_dach("div", t_dach("div", "KOLLER HOLZBAU STUDIO", 'class="brand"') + t_dach("div", f"Dach-Aufmass & Solar-Studie | {datum}", 'class="sub-brand"'), 'class="top-bar"') + t_dach("div", "Dachsanierung · Photovoltaik-Indach/Aufdach · 3D-CAD", 'class="kicker"') + t_dach("h1", f"Dach- & Solarbericht: {adresse}", 'class="title"') + t_dach("table", kpis, 'class="kpi-table"') + t_dach("table", plaene, 'class="plan-table"') + t_dach("div", "1. Einzelauswertung der erfassten Dachflächen", 'class="sec-h"') + t_dach("table", rows, 'class="reg-table"') + t_dach("div", "2. Photovoltaik-Wirtschaftlichkeit & Systemdaten", 'class="sec-h"') + t_dach("table", solar_info, 'class="reg-table"') + t_dach("div", t_dach("span", "KOLLER HOLZBAU GMBH · 3D-CAD Dach_3D.dxf inklusive") + t_dach("span", "Seite 1 von 1"), 'class="footer"'), 'class="page"').replace(",", "'")
+
+    s1 = t_dach("tr", t_dach("td", t_dach("strong", "PV-System & Richtpreis"), 'style="width:32%;"') + t_dach("td", f"{tot_mod} Hochleistungs-Glas-Glas-Module (435 Wp) · Richtpreis inkl. Wechselrichter & Montage: CHF {int(inv_pv):,}.00 (abzgl. Pronovo-Einmalvergütung)"))
+    s2 = t_dach("tr", t_dach("td", t_dach("strong", "CO₂-Einsparung & Autarkie")) + t_dach("td", f"Ca. {int(tot_kwh * 0.42):,} kg CO₂-Ersparnis pro Jahr · Ideal kombinierbar mit Wärmepumpe & E-Mobilität"))
+
+    kopf = t_dach("div", t_dach("div", "KOLLER HOLZBAU STUDIO", 'class="brand"') + t_dach("div", f"Dach-Aufmass & Solar-Studie | {datum}", 'class="sub-brand"'), 'class="top-bar"')
+    titel_b = t_dach("div", "Dachsanierung · Photovoltaik-Indach/Aufdach · 3D-CAD", 'class="kicker"') + t_dach("h1", f"Dach- & Solarbericht: {adresse}", 'class="title"')
+    fuss = t_dach("div", t_dach("span", "KOLLER HOLZBAU GMBH · 3D-CAD Dach_3D.dxf inklusive") + t_dach("span", "Seite 1 von 1"), 'class="footer"')
+    inhalt = kopf + titel_b + t_dach("table", kpis, 'class="kpi-table"') + t_dach("table", plaene, 'class="plan-table"') + t_dach("div", "1. Einzelauswertung der erfassten Dachflächen", 'class="sec-h"') + t_dach("table", rows, 'class="reg-table"') + t_dach("div", "2. Photovoltaik-Wirtschaftlichkeit & Systemdaten", 'class="sec-h"') + t_dach("table", s1 + s2, 'class="reg-table"') + fuss
+    seite = t_dach("div", inhalt, 'class="page"').replace(",", "'")
 
     vorlage = open("vorprojekt_vorlage.html", "r", encoding="utf-8").read()
     WeasyHTML(string=vorlage.replace("{{SEITEN}}", seite), base_url=work_dir).write_pdf(os.path.join(work_dir, "KollerHolzbau_Dachbericht.pdf"))

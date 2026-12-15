@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { size: A4 portrait; margin: 13mm 14mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+    body { color: #0F172A; font-size: 9.2pt; line-height: 1.42; }
+    .page { page-break-after: always; }
+    .page:last-child { page-break-after: auto; }
+    .header-solar { background: #0F172A; color: #FFFFFF; padding: 14px 18px; border-radius: 8px; margin-bottom: 12px; overflow: hidden; border-bottom: 4px solid #F59E0B; }
+    .brand-s { float: left; font-weight: 800; font-size: 11pt; letter-spacing: 1.4px; color: #FBBF24; }
+    .sub-s { float: right; font-size: 8.5pt; color: #CBD5E1; }
+    .title-s { font-size: 16pt; font-weight: 800; margin-top: 6px; clear: both; color: #FFFFFF; }
+    .addr-s { font-size: 9pt; color: #E2E8F0; margin-top: 2px; }
+    .kpi-table { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin: 0 -6px 12px -6px; }
+    .kpi-s { width: 25%; background: #FFFBEB; border: 1px solid #FDE68A; border-top: 3px solid #F59E0B; border-radius: 6px; padding: 8px 10px; }
+    .kpi-val-s { font-size: 11.5pt; font-weight: 800; color: #0F172A; }
+    .kpi-lbl-s { font-size: 7pt; text-transform: uppercase; color: #92400E; font-weight: 700; margin-top: 2px; }
+    .sec-h-s { font-size: 10pt; font-weight: 800; color: #1E3A8A; border-bottom: 2px solid #1E3A8A; padding-bottom: 3px; margin: 12px 0 7px 0; text-transform: uppercase; letter-spacing: 0.5px; }
+    .plan-table { width: 100%; border-collapse: separate; border-spacing: 8px 0; margin: 0 -8px 12px -8px; }
+    .plan-box-s { width: 50%; border: 1px solid #CBD5E1; border-radius: 8px; padding: 8px; background: #F8FAFC; vertical-align: top; text-align: center; }
+    .plan-cap-s { font-size: 8pt; font-weight: 700; text-transform: uppercase; color: #1E3A8A; margin-bottom: 5px; text-align: left; }
+    .reg-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 8.5pt; }
+    .reg-table th { background: #1E3A8A; color: #FFFFFF; text-align: left; padding: 6px 8px; font-size: 7.8pt; text-transform: uppercase; }
+    .reg-table td { border: 1px solid #E2E8F0; padding: 6px 8px; vertical-align: top; }
+    .reg-table tr:nth-child(even) td { background: #F8FAFC; }
+    .eco-box { background: #F0FDF4; border-left: 4px solid #16A34A; border-top: 1px solid #BBF7D0; border-right: 1px solid #BBF7D0; border-bottom: 1px solid #BBF7D0; padding: 10px 12px; border-radius: 0 6px 6px 0; font-size: 8.8pt; color: #14532D; margin-bottom: 10px; }
+    .footer-s { border-top: 1px solid #CBD5E1; padding-top: 6px; margin-top: 10px; font-size: 7.8pt; color: #64748B; overflow: hidden; }
+    .footer-s span:first-child { float: left; }
+    .footer-s span:last-child { float: right; }
+  </style>
+</head>
+<body>
+  {{SEITEN}}
+</body>
+</html>

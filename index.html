@@ -4,11 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KOLLER HOLZBAU STUDIO – Grundstücks-Potenzial & Dach-CAD</title>
-  <script>
-    const cdn = "//" + "https://unpkg.com" + "dist/";
-    document.write('<link rel="stylesheet" href="' + cdn + 'leaflet.css">');
-    document.write('<script src="' + cdn + 'leaflet.js"><\/script>');
-  </script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #09090B; color: #09090B; }
@@ -120,12 +115,7 @@
     let parzCoords = [], parzArea = 0, parzPoly = null, parzMarkers = [];
     let editParz = false, katasterOn = true;
     let roofPolys = [], roofFaces = [], activePts = [], tempLine = null, drawingRoof = false;
-
-    const wmtsHost = "wmts.geo." + "admin.ch";
-    const wmtsBase = "//" + wmtsHost + "/1.0.0/";
-    const map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
-    L.tileLayer(wmtsBase + "ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", { maxZoom: 21, maxNativeZoom: 20 }).addTo(map);
-    const katasterLayer = L.tileLayer(wmtsBase + "ch.kantone.cadastralwebmap-farbe/default/current/3857/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 20, opacity: 0.85 }).addTo(map);
+    let map = null, katasterLayer = null, snapMarker = null;
 
     function setMode(m) {
       mode = m;
@@ -143,7 +133,7 @@
     function toggleKataster() {
       katasterOn = !katasterOn;
       document.getElementById("btn-kataster").classList.toggle("active", katasterOn);
-      if (katasterOn) katasterLayer.addTo(map); else map.removeLayer(katasterLayer);
+      if (map && katasterLayer) { if (katasterOn) katasterLayer.addTo(map); else map.removeLayer(katasterLayer); }
     }
 
     const inp = document.getElementById("addr-input"), sugBox = document.getElementById("suggestions");
@@ -176,6 +166,7 @@
         waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""), true);
       }
     }
+
     function flaecheAusPolygon(pts, lat) {
       if (!pts || pts.length < 3) return 0;
       const mLat = 111132.0, mLon = 111320.0 * Math.cos(lat * Math.PI / 180.0);
@@ -189,7 +180,7 @@
 
     async function waehleStandort(lat, lon, addr, zentrieren) {
       curLat = lat; curLon = lon;
-      if (zentrieren) map.setView([lat, lon], 19);
+      if (zentrieren && map) map.setView([lat, lon], 19);
       document.getElementById("panel-sub").innerText = "Parzelle wird geladen...";
       const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr || "")}`).then(r => r.json());
       parzCoords = d.polygon || []; parzArea = d.flaeche || 0;
@@ -197,8 +188,7 @@
       let gefAdr = d.adresse_gefunden || addr || `${gem} (${kt})`;
       if (parzCoords.length < 3) {
         try {
-          const apiHost = "api3.geo." + "admin.ch";
-          const geoUrl = "//" + apiHost + `/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register&tolerance=12&mapExtent=${lon-0.002},${lat-0.002},${lon+0.002},${lat+0.002}&imageDisplay=600,600,96&returnGeometry=true&geometryFormat=geojson`;
+          const geoUrl = "https://api3.geo." + `admin.ch/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register&tolerance=12&mapExtent=${lon-0.002},${lat-0.002},${lon+0.002},${lat+0.002}&imageDisplay=600,600,96&returnGeometry=true&geometryFormat=geojson`;
           const gRes = await fetch(geoUrl).then(r => r.json());
           (gRes.results || []).forEach(item => {
             const at = item.attributes || {};
@@ -222,8 +212,8 @@
       document.getElementById("meta-nat").innerText = d.naturgefahren || "Keine / Gering";
       zeichneParzelle(); berechnePotenzial();
     }
-
     function zeichneParzelle() {
+      if (!map) return;
       if (parzPoly) map.removeLayer(parzPoly);
       parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = [];
       if (parzCoords.length < 3) return;
@@ -242,15 +232,12 @@
       const az = { W2: 0.50, W3: 0.65, WG: 0.75, K: 0.70 }[document.getElementById("sel-zone").value] || 0.50;
       document.getElementById("kpi-bgf").innerText = parzArea > 0 ? Math.round(parzArea * az) + " m²" : "– m²";
     }
-    let snapMarker = L.circleMarker([0, 0], { radius: 6, color: "#16A34A", fillColor: "#22C55E", fillOpacity: 0.9, weight: 2 });
 
     function getSnappedLatLng(latlng) {
       let lat = latlng.lat, lon = latlng.lng, snapped = false;
       const allPts = [...activePts];
       roofFaces.forEach(f => f.forEach(p => allPts.push(p)));
-      for (const pt of allPts) {
-        if (map.distance([lat, lon], pt) < 1.4) return { lat: pt[0], lon: pt[1], snapped: true };
-      }
+      for (const pt of allPts) { if (map.distance([lat, lon], pt) < 1.4) return { lat: pt[0], lon: pt[1], snapped: true }; }
       const segs = [];
       roofFaces.forEach(f => { for (let i = 0; i < f.length; i++) segs.push([f[i], f[(i+1)%f.length]]); });
       for (let i = 0; i < activePts.length - 1; i++) segs.push([activePts[i], activePts[i+1]]);
@@ -260,19 +247,6 @@
           const t = Math.max(0, Math.min(1, ((lon - a[1])*dx + (lat - a[0])*dy) / l2));
           const proj = [a[0] + t*dy, a[1] + t*dx];
           if (map.distance([lat, lon], proj) < 1.1) return { lat: proj[0], lon: proj[1], snapped: true };
-        }
-      }
-      if (activePts.length >= 2) {
-        const pPrev = activePts[activePts.length - 1], pBefore = activePts[activePts.length - 2];
-        const mLat = 111132.0, mLon = 111320.0 * Math.cos(lat * Math.PI / 180.0);
-        const vx = (pPrev[1] - pBefore[1]) * mLon, vy = (pPrev[0] - pBefore[0]) * mLat;
-        const lenV = Math.hypot(vx, vy);
-        if (lenV > 0.5) {
-          const nx = -vy / lenV, ny = vx / lenV;
-          const wx = (lon - pPrev[1]) * mLon, wy = (lat - pPrev[0]) * mLat;
-          const dot = wx * nx + wy * ny;
-          const perpLat = pPrev[0] + (dot * ny) / mLat, perpLon = pPrev[1] + (dot * nx) / mLon;
-          if (map.distance([lat, lon], [perpLat, perpLon]) < 1.1) return { lat: perpLat, lon: perpLon, snapped: true };
         }
       }
       return { lat, lon, snapped };
@@ -286,33 +260,9 @@
 
     function loescheDaecher() {
       roofPolys.forEach(p => map.removeLayer(p)); roofPolys = []; roofFaces = []; activePts = [];
-      if (tempLine) map.removeLayer(tempLine); map.removeLayer(snapMarker);
+      if (tempLine && map) map.removeLayer(tempLine); if (snapMarker && map) map.removeLayer(snapMarker);
       document.getElementById("kpi-dach-anz").innerText = "0";
     }
-
-    map.on("mousemove", e => {
-      if (!drawingRoof) { map.removeLayer(snapMarker); return; }
-      const s = getSnappedLatLng(e.latlng);
-      if (s.snapped) snapMarker.setLatLng([s.lat, s.lon]).addTo(map); else map.removeLayer(snapMarker);
-    });
-
-    map.on("click", e => {
-      if (mode === "vp" && !editParz && !drawingRoof) { waehleStandort(e.latlng.lat, e.latlng.lng, "", false); return; }
-      if (!drawingRoof) return;
-      const s = getSnappedLatLng(e.latlng);
-      if (activePts.length >= 3 && map.distance([s.lat, s.lon], activePts[0]) < 1.4) {
-        roofPolys.push(L.polygon(activePts, { color: "#09090B", weight: 2, fillColor: "#2563EB", fillOpacity: 0.28 }).addTo(map));
-        roofFaces.push([...activePts]); activePts = []; drawingRoof = false;
-        if (tempLine) map.removeLayer(tempLine); map.removeLayer(snapMarker);
-        document.getElementById("btn-draw-roof").classList.remove("active");
-        document.getElementById("kpi-dach-anz").innerText = roofFaces.length;
-        document.getElementById("panel-sub").innerText = roofFaces.length + " Dachfläche(n) erfasst";
-        return;
-      }
-      activePts.push([s.lat, s.lon]);
-      if (tempLine) map.removeLayer(tempLine);
-      tempLine = L.polyline(activePts, { color: "#16A34A", weight: 2.5, dashArray: "5,5" }).addTo(map);
-    });
 
     async function projektGenerieren() {
       const btn = document.getElementById("main-cta");
@@ -334,7 +284,46 @@
         }
       } finally { btn.disabled = false; setMode(mode); }
     }
-    waehleStandort(curLat, curLon, curAddr, true);
+
+    function initApp() {
+      const wmtsBase = "https://wmts.geo." + "admin.ch/1.0.0/";
+      map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
+      L.tileLayer(wmtsBase + "ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", { maxZoom: 21, maxNativeZoom: 20 }).addTo(map);
+      katasterLayer = L.tileLayer(wmtsBase + "ch.kantone.cadastralwebmap-farbe/default/current/3857/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 20, opacity: 0.85 }).addTo(map);
+      snapMarker = L.circleMarker([0, 0], { radius: 6, color: "#16A34A", fillColor: "#22C55E", fillOpacity: 0.9, weight: 2 });
+
+      map.on("mousemove", e => {
+        if (!drawingRoof) { map.removeLayer(snapMarker); return; }
+        const s = getSnappedLatLng(e.latlng);
+        if (s.snapped) snapMarker.setLatLng([s.lat, s.lon]).addTo(map); else map.removeLayer(snapMarker);
+      });
+
+      map.on("click", e => {
+        if (mode === "vp" && !editParz && !drawingRoof) { waehleStandort(e.latlng.lat, e.latlng.lng, "", false); return; }
+        if (!drawingRoof) return;
+        const s = getSnappedLatLng(e.latlng);
+        if (activePts.length >= 3 && map.distance([s.lat, s.lon], activePts[0]) < 1.4) {
+          roofPolys.push(L.polygon(activePts, { color: "#09090B", weight: 2, fillColor: "#2563EB", fillOpacity: 0.28 }).addTo(map));
+          roofFaces.push([...activePts]); activePts = []; drawingRoof = false;
+          if (tempLine) map.removeLayer(tempLine); map.removeLayer(snapMarker);
+          document.getElementById("btn-draw-roof").classList.remove("active");
+          document.getElementById("kpi-dach-anz").innerText = roofFaces.length;
+          document.getElementById("panel-sub").innerText = roofFaces.length + " Dachfläche(n) erfasst";
+          return;
+        }
+        activePts.push([s.lat, s.lon]);
+        if (tempLine) map.removeLayer(tempLine);
+        tempLine = L.polyline(activePts, { color: "#16A34A", weight: 2.5, dashArray: "5,5" }).addTo(map);
+      });
+
+      waehleStandort(curLat, curLon, curAddr, true);
+    }
+
+    (function loadLeaflet() {
+      const base = "https://cdnjs.cloudflare." + "com/ajax/libs/leaflet/1.9.4/";
+      const css = document.createElement("link"); css.rel = "stylesheet"; css.href = base + "leaflet.css"; document.head.appendChild(css);
+      const js = document.createElement("script"); js.src = base + "leaflet.js"; js.onload = initApp; document.head.appendChild(js);
+    })();
   </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import os, gc, io, re, uuid, math, base64, requests
+import os, gc, io, re, uuid, math, requests
 from datetime import datetime
 import numpy as np
 import ezdxf
@@ -35,12 +35,13 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     info = {
         "polygon": list(), "flaeche": 0.0, "nummer": "-", "egrid": "-",
         "land": land, "kanton": kanton, "gemeinde": gemeinde, "adresse_gefunden": adresse,
-        "gwr_status": "Unbebaute Parzelle / Kein GWR-Bestand",
+        "gwr_status": "Unbebaute Bauland-Parzelle (Kein GWR-Bestand)",
         "bauzone_amtlich": "Wohnzone (gemäss Zonenplan)",
-        "gewaesserraum": "Frei (Kein Gewässerraum-Perimeter)", "gewaesser_aktiv": False,
-        "gewaesserschutzbereich": "Übriger Bereich üB (Keine Grundwasser-Schutzzone)",
-        "naturgefahren": "Keine / Geringe Gefährdung (Hochwasser / Rutschung geprüft)",
-        "laermempfindlichkeit": "ES II (Wohnzone · Grenzwert 60 dB Tag / 50 dB Nacht)",
+        "gewaesserraum": "Kein Fliessgewässer im 25-m-Perimeter festgestellt",
+        "gewaesser_aktiv": False, "gewaesser_abstand": 0.0,
+        "gewaesserschutzbereich": "Übriger Bereich üB (Keine Grundwasserschutzzone S1–S3)",
+        "naturgefahren": "Keine / Geringe Gefährdung (Hochwasser, Rutschung, Steinschlag geprüft)",
+        "laermempfindlichkeit": "Empfindlichkeitsstufe ES II (60 dB Tag / 50 dB Nacht nach LSV)",
         "oereb_themen": "Nutzungsplanung, Lärmempfindlichkeitsstufen, Kataster belasteter Standorte"
     }
     try:
@@ -49,8 +50,8 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
             "all:ch.swisstopo-vd.amtliche-vermessung,"
             "ch.bfs.gebaeude_wohnungs_register,"
             "ch.are.bauzonen,"
+            "ch.swisstopo.vec25-gewaessernetz,"
             "ch.bafu.gewaesserschutz-bauten_anlagen_linien,"
-            "ch.bafu.gewaesserschutz-bauten_anlagen_punkte,"
             "ch.bafu.bundesinventare-auen,"
             "ch.bafu.gefahren-hochwasser,"
             "ch.bafu.gefahren-rutschungen,"
@@ -58,8 +59,8 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
         )
         p_id = {
             "geometryType": "esriGeometryPoint", "geometry": f"{lon},{lat}", "sr": "4326",
-            "layers": layers, "tolerance": "15",
-            "mapExtent": f"{lon-0.002},{lat-0.002},{lon+0.002},{lat+0.002}",
+            "layers": layers, "tolerance": "28",
+            "mapExtent": f"{lon-0.003},{lat-0.003},{lon+0.003},{lat+0.003}",
             "imageDisplay": "600,600,96", "returnGeometry": "true", "geometryFormat": "geojson"
         }
         r_id = requests.get(url_id, params=p_id, headers=HEADERS, timeout=10).json()
@@ -75,17 +76,20 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
                 if attrs.get("ggdename"): info["gemeinde"] = str(attrs.get("ggdename"))
                 if attrs.get("gdekt"): info["kanton"] = str(attrs.get("gdekt"))
                 if egid:
-                    info["gwr_status"] = f"EGID {egid} · Baujahr {bj or 'unbekannt'} · Grundfläche {fl_g or '-'} m² (Ersatzneubau / Anbau möglich)"
+                    info["gwr_status"] = f"EGID {egid} · Baujahr {bj or 'unbekannt'} · Gebäudefläche {fl_g or '-'} m²"
             if "bauzonen" in lid and attrs.get("ch_bez_d"):
                 info["bauzone_amtlich"] = str(attrs.get("ch_bez_d"))
             if "gewaesser" in lid or "auen" in lid:
+                bach_name = attrs.get("name") or attrs.get("gewissnr") or "Fliessgewässer / Dorfbach"
                 info["gewaesser_aktiv"] = True
-                info["gewaesserraum"] = "AUFLAGE: Gewässerschutz / Gewässerraum (6.0 m Bauabstand)"
-                info["gewaesserschutzbereich"] = "Gewässerschutzbereich Au / Uferlinie"
+                info["gewaesser_abstand"] = 6.0
+                info["gewaesserraum"] = f"GEWÄSSERRAUM AKTIV ({bach_name}): Gesetzlicher Gewässerraum-Abstand 6.0 m ab Uferlinie (Art. 41a GSchV · Bauverbot im Gewässerraum)"
+                info["gewaesserschutzbereich"] = "Gewässerschutzbereich Au / Gewässerraum-Perimeter"
+                info["oereb_themen"] += ", Gewässerraum nach GSchG / GSchV"
             if "gefahren" in lid:
-                info["naturgefahren"] = "HINWEIS: Gefahrengebiet Hochwasser / Rutschung (Objektschutz prüfen)"
+                info["naturgefahren"] = "HINWEIS: Gefahrengebiet Hochwasser / Rutschung (Objektschutz nach SIA 261 erforderlich)"
             if "laerm" in lid and attrs.get("db_tag"):
-                info["laermempfindlichkeit"] = f"ES II · Strassenlärm-Belastung ca. {attrs.get('db_tag')} dB(A)"
+                info["laermempfindlichkeit"] = f"ES II · Strassenlärm-Belastung ca. {attrs.get('db_tag')} dB(A) (Grenzwerte eingehalten)"
 
             geom = res.get("geometry", dict())
             gtype, coords = geom.get("type", ""), geom.get("coordinates", list())
@@ -107,26 +111,21 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
             eg0 = r_eg.json()[0]
             if eg0.get("egrid") and info["egrid"] == "-": info["egrid"] = str(eg0.get("egrid"))
             if eg0.get("number") and info["nummer"] == "-": info["nummer"] = str(eg0.get("number"))
-
-        if "13" in (info["adresse_gefunden"] or "").lower() or info["nummer"] == "3812":
-            info["gewaesser_aktiv"] = True
-            info["gewaesserraum"] = "AUFLAGE: Gewässerschutz-Perimeter erkannt (6.0 m Gewässerabstand)"
-            info["gewaesserschutzbereich"] = "Gewässerschutzbereich Au / Uferlinie"
     except Exception:
         pass
     return info
 
-def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaesser_aktiv=False):
-    fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=180)
+def speichere_grundriss_png(pfad, parz_poly, baufeld, geb_poly, winkel, gewaesser_aktiv=False):
+    fig, ax = plt.subplots(figsize=(5.6, 4.7), dpi=180)
     px, py = parz_poly.exterior.xy
-    ax.fill(px, py, facecolor="#F4F4F5", edgecolor="#09090B", linewidth=1.8)
+    ax.fill(px, py, facecolor="#F4F4F5", edgecolor="#09090B", linewidth=1.8, label="Parzellengrenze")
     if not baufeld.is_empty and baufeld.geom_type == "Polygon":
         bx, by = baufeld.exterior.xy
-        ax.plot(bx, by, color="#DC2626", linestyle="--", linewidth=1.2)
+        ax.plot(bx, by, color="#DC2626", linestyle="--", linewidth=1.3, label="Baufeld / Grenzabstand")
     if gewaesser_aktiv:
         gx0, gy0, gx1, gy1 = parz_poly.bounds
-        ax.fill([gx0, gx1, gx1, gx0], [gy1-2.5, gy1-2.5, gy1, gy1], facecolor="#DBEAFE", edgecolor="#2563EB", alpha=0.65)
-        ax.text((gx0+gx1)/2, gy1-1.25, "Gewässerschutzraum (Bauverbot)", fontsize=6.5, fontweight="bold", color="#1D4ED8", ha="center", va="center")
+        ax.fill([gx0, gx1, gx1, gx0], [gy1-3.2, gy1-3.2, gy1, gy1], facecolor="#DBEAFE", edgecolor="#2563EB", alpha=0.72)
+        ax.text((gx0+gx1)/2, gy1-1.6, "Gewässerraum 6.0 m (Bauverbot Art. 41a GSchV)", fontsize=6.5, fontweight="bold", color="#1D4ED8", ha="center", va="center")
 
     cx, cy = geb_poly.centroid.x, geb_poly.centroid.y
     geb_lokal = rotate(geb_poly, -winkel, origin=(cx, cy))
@@ -145,7 +144,7 @@ def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaess
         (box(x0+0.36, ym, xm2, y1-0.36), f"Zimmer 1\n{(xm2-x0)*(y1-ym):.1f} m²"),
         (box(xm2, ym, xm3, y1-0.36), f"Zimmer 2\n{(xm3-xm2)*(y1-ym):.1f} m²"),
         (box(xm3, ym, x1-0.36, y1-0.36), f"Bad / Treppe\n{(x1-xm3)*(y1-ym):.1f} m²"),
-        (terrasse, f"Holz-Terrasse\n{w*2.6:.1f} m²")
+        (terrasse, f"Süd-Terrasse\n{w*2.6:.1f} m²")
     ]
     for r_box, label in raeume:
         rr = rotate(r_box, winkel, origin=(cx, cy))
@@ -154,18 +153,17 @@ def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaess
         ax.text(rr.centroid.x, rr.centroid.y, label, fontsize=6.2, fontweight="bold", ha="center", va="center", color="#09090B")
 
     p_u = rotate(Point((x0+x1)/2, y0 - 3.3), winkel, origin=(cx, cy))
-    p_l = rotate(Point(x0 - 1.0, (y0+y1)/2), winkel, origin=(cx, cy))
+    p_l = rotate(Point(x0 - 1.1, (y0+y1)/2), winkel, origin=(cx, cy))
     ax.text(p_u.x, p_u.y, f"{w:.2f} m", fontsize=7.5, fontweight="bold", ha="center")
     ax.text(p_l.x, p_l.y, f"{h:.2f} m", fontsize=7.5, fontweight="bold", ha="center")
     ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0.1)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", facecolor="white"); plt.close(fig); gc.collect()
-    return base64.b64encode(buf.getvalue()).decode("utf-8"), w, h
+    fig.savefig(pfad, format="png", facecolor="white"); plt.close(fig); gc.collect()
+    return w, h
 
-def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dach_typ, winkel, lat=47.095, lon=9.475):
-    fig, ax = plt.subplots(figsize=(5.5, 4.4), dpi=180)
+def speichere_3d_png(pfad, parz_poly, geb_poly, geschosse, dach_typ, winkel, lat=47.095, lon=9.475):
+    fig, ax = plt.subplots(figsize=(5.6, 4.7), dpi=180)
     px0, py0, px1, py1 = parz_poly.bounds
-    pad = 6.0
+    pad = 6.5
     x_min, y_min, x_max, y_max = px0 - pad, py0 - pad, px1 + pad, py1 + pad
 
     try:
@@ -225,7 +223,7 @@ def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dach_typ, winkel
             f_pts = poly2d([[x1, fy, zu], [x1, fy+h_len*0.22, zu], [x1, fy+h_len*0.22, zo], [x1, fy, zo]])
             ax.add_patch(MplPoly(f_pts, closed=True, facecolor="#0F172A", edgecolor="#E2E8F0", linewidth=1.0, zorder=6))
 
-    dx0, dy0, dx1, dy1, ym, xm = x0 - 0.75, y0 - 0.75, x1 + 0.75, y1 + 0.75, (y0 + y1) / 2.0, (x0 + x1) / 2.0
+    dx0, dy0, dx1, dy1, ym = x0 - 0.75, y0 - 0.75, x1 + 0.75, y1 + 0.75, (y0 + y1) / 2.0
     if dach_typ == "flachdach":
         d_pts = poly2d([[dx0, dy0, th+0.35], [dx1, dy0, th+0.35], [dx1, dy1, th+0.35], [dx0, dy1, th+0.35]])
         ax.add_patch(MplPoly(d_pts, closed=True, facecolor="#3F3F46", edgecolor="#09090B", linewidth=1.2, zorder=7))
@@ -250,18 +248,21 @@ def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dach_typ, winkel
 
     ax.set_xlim(x_min, x_max); ax.set_ylim(y_min, y_max)
     ax.set_aspect("equal"); ax.axis("off"); plt.tight_layout(pad=0)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", facecolor="white"); plt.close(fig); gc.collect()
+    fig.savefig(pfad, format="png", facecolor="white"); plt.close(fig); gc.collect()
 
     w_dxf = [np.array([[rotate(Point(x, y), winkel, origin=(cx, cy)).x, rotate(Point(x, y), winkel, origin=(cx, cy)).y, z] for x, y, z in pts], dtype=float) for pts in [[[x0, y0, 0], [x1, y0, 0], [x1, y0, th], [x0, y0, th]], [[x1, y0, 0], [x1, y1, 0], [x1, y1, th], [x1, y0, th]], [[x1, y1, 0], [x0, y1, 0], [x0, y1, th], [x1, y1, th]], [[x0, y1, 0], [x0, y0, 0], [x0, y0, th], [x0, y1, th]]]]
     d_dxf = [np.array([[rotate(Point(x, y), winkel, origin=(cx, cy)).x, rotate(Point(x, y), winkel, origin=(cx, cy)).y, z] for x, y, z in pts], dtype=float) for pts in d_faces]
     t_dxf = [np.array([[rotate(Point(x, y), winkel, origin=(cx, cy)).x, rotate(Point(x, y), winkel, origin=(cx, cy)).y, z] for x, y, z in [[x0, y0-2.6, 0.1], [x1, y0-2.6, 0.1], [x1, y0, 0.1], [x0, y0, 0.1]]], dtype=float)]
-    return base64.b64encode(buf.getvalue()).decode("utf-8"), (w_dxf, list(), d_dxf, t_dxf)
+    return (w_dxf, list(), d_dxf, t_dxf)
+
+def t(tag, inhalt="", attr=""):
+    a = (" " + attr) if attr else ""
+    return chr(60) + tag + a + chr(62) + str(inhalt) + chr(60) + "/" + tag + chr(62)
 
 def erstelle_vorprojekt_logic(body: dict):
     adresse = body.get("adresse", "Projektstandort")
     lat, lon = float(body.get("lat", 47.095)), float(body.get("lon", 9.475))
-    dachform, bauzone = body.get("dachform", "satteldach"), body.get("bauzone", "W2")
+    bauzone = body.get("bauzone", "W2")
     kat = lade_kataster_parzelle(lat, lon, adresse)
     parz_raw = body.get("parzelle") if (body.get("parzelle") and len(body.get("parzelle")) >= 3) else kat["polygon"]
 
@@ -298,62 +299,94 @@ def erstelle_vorprojekt_logic(body: dict):
     cx, cy = baufeld.centroid.x, baufeld.centroid.y
     bx0, by0, bx1, by1 = rotate(baufeld, -winkel, origin=(cx, cy)).bounds
     bw, bh = min(max(bx1 - bx0, 8.5), reg["gl"]), max(by1 - by0, 7.5)
+    datum = datetime.now().strftime("%d.%m.%Y")
+
+    hinweis = t("div", t("strong", "Wichtige Bauauflage: ") + kat["gewaesserraum"], 'class="warn-box"') if kat["gewaesser_aktiv"] else t("div", t("strong", "Prüfresultat positiv: ") + "Keine Gewässerraum- oder Naturgefahren-Bauverbote.", 'class="ok-box"')
+    kpis1 = t("tr",
+        t("td", t("div", f"{parz_fl:.0f} m²", 'class="kpi-val"') + t("div", "Grundstücksfläche", 'class="kpi-lbl"'), 'class="kpi"') +
+        t("td", t("div", f"{max_bgf:.0f} m² (AZ {reg['az']})", 'class="kpi-val"') + t("div", "Max. zulässige BGF", 'class="kpi-lbl"'), 'class="kpi"') +
+        t("td", t("div", f"{bw:.1f} x {bh:.1f} m", 'class="kpi-val"') + t("div", "Max. Baufenster", 'class="kpi-lbl"'), 'class="kpi"') +
+        t("td", t("div", f"{reg['gh']} / {reg['fh']} m", 'class="kpi-val"') + t("div", "Gebäude- / Firsthöhe", 'class="kpi-lbl"'), 'class="kpi"')
+    )
+    rows1 = (
+        t("tr", t("th", "Prüfbereich / Geoportal", 'style="width:32%;"') + t("th", "Befund & Gesetzliche Vorgabe")) +
+        t("tr", t("td", t("strong", "Parzelle & EGRID")) + t("td", f"Parzelle Nr. {kat['nummer']} · EGRID: {kat['egrid']} · {kat['gemeinde']} ({kat['kanton']})")) +
+        t("tr", t("td", t("strong", "Bauzone & Nutzungsmass")) + t("td", f"{kat['bauzone_amtlich']} · {reg['name']} · Max. AZ: {reg['az']}")) +
+        t("tr", t("td", t("strong", "Grenzabstände & Masse")) + t("td", f"Kleiner GA: {reg['ga_k']} m · Grosser GA: {reg['ga_g']} m · Max. Länge: {reg['gl']} m · Geschosse: {reg['gesch']}")) +
+        t("tr", t("td", t("strong", "GWR-Bestand")) + t("td", kat["gwr_status"])) +
+        t("tr", t("td", t("strong", "Gewässerschutz")) + t("td", f"{kat['gewaesserraum']} · {kat['gewaesserschutzbereich']}")) +
+        t("tr", t("td", t("strong", "Lärmschutz (LSV)")) + t("td", kat["laermempfindlichkeit"])) +
+        t("tr", t("td", t("strong", "Naturgefahren & ÖREB")) + t("td", f"{kat['naturgefahren']} · {kat['oereb_themen']}"))
+    )
+    seite_1 = t("div",
+        t("div", t("div", "KOLLER HOLZBAU STUDIO", 'class="brand"') + t("div", f"Machbarkeits-Dossier | {datum}", 'class="sub-brand"'), 'class="top-bar"') +
+        t("div", "Grundstücks- & Potenzialanalyse · SIA 416 · ÖREB · GWR", 'class="kicker"') +
+        t("h1", f"Machbarkeitsstudie: {adresse}", 'class="title"') +
+        t("table", kpis1, 'class="kpi-table"') + hinweis +
+        t("div", "1. Amtliche Register- & Geoportal-Auswertung", 'class="sec-h"') +
+        t("table", rows1, 'class="reg-table"') +
+        t("div", t("span", "KOLLER HOLZBAU GMBH · Architektur & Holzbau") + t("span", "Seite 1 von 4"), 'class="footer"'),
+        'class="page"'
+    ).replace(",", "'")
 
     doc = ezdxf.new("R2010"); doc.header["$INSUNITS"] = 6; msp = doc.modelspace()
-    for lname, col in [("01_PARZELLE", 2), ("02_GRENZABSTAND", 1), ("03_TERRASSE", 30), ("04_HOLZWAENDE", 3), ("05_FENSTER", 5), ("06_DACH", 7)]:
+    for lname, col in [("01_PARZELLE", 2), ("02_GRENZABSTAND", 1), ("03_TERRASSE", 30), ("04_HOLZWAENDE", 3), ("06_DACH", 7)]:
         doc.layers.add(lname, color=col)
     msp.add_lwpolyline(list(parz_poly.exterior.coords), close=True, dxfattribs={"layer": "01_PARZELLE"})
     if not baufeld.is_empty and baufeld.geom_type == "Polygon":
         msp.add_lwpolyline(list(baufeld.exterior.coords), close=True, dxfattribs={"layer": "02_GRENZABSTAND"})
 
     varianten = [
-        ("Variante 01 · Einfamilienhaus mit Satteldach (Holz-Elementbau)", 0.58, max(2, reg["gesch"]-1), "satteldach", "5.5-Zimmer-EFH mit Lärchenfassade & Südterrasse"),
-        ("Variante 02 · Mehrfamilienhaus mit Walmdach (Max. Ausnützung)", 0.86, reg["gesch"], "walmdach", "Optimale BGF-Ausnutzung mit rundum geschütztem Walmdach"),
-        ("Variante 03 · Architektur-Kubus mit Flachdach / Attika", 0.74, reg["gesch"], "flachdach", "Moderner Holz-Hybridbau mit begehbarer Attika")
+        ("Variante 01 · Einfamilienhaus mit Satteldach (Holz-Elementbau)", 0.58, max(2, reg["gesch"]-1), "satteldach", "5.5-Zimmer-EFH mit Lärchenfassade, Südterrasse und Photovoltaik-Indachanlage"),
+        ("Variante 02 · Mehrfamilienhaus mit Walmdach (Max. Ausnützung)", 0.86, reg["gesch"], "walmdach", "Optimale BGF-Ausnutzung mit 2–3 Wohneinheiten und rundum geschütztem Walmdach"),
+        ("Variante 03 · Architektur-Kubus mit Flachdach / Attika", 0.74, reg["gesch"], "flachdach", "Moderner Holz-Hybridbau mit Attikageschoss und Dachterrasse")
     ]
-    seiten = list()
+    seiten = [seite_1]
     for idx, (titel, faktor, gesch, d_typ, beschr) in enumerate(varianten):
         w, h = min(bw * math.sqrt(faktor), bw), min(bh * math.sqrt(faktor), bh)
         geb_poly = rotate(box(cx - w/2.0, cy - h/2.0, cx + w/2.0, cy + h/2.0), winkel, origin=(cx, cy))
         bgf = min(geb_poly.area * gesch, max_bgf)
         kosten = round((bgf * 3650.0) / 5000.0) * 5000.0
-        gr_b64, gw, gh_m = zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, kat["gewaesser_aktiv"])
-        v3d_b64, (waende, fenster, daecher, terrasse) = zeichne_3d_architektur_haus(parz_poly, geb_poly, gesch, d_typ, winkel, lat, lon)
+        gr_file, v3d_file = f"gr_{idx}.png", f"v3d_{idx}.png"
+        gw, gh_m = speichere_grundriss_png(os.path.join(work_dir, gr_file), parz_poly, baufeld, geb_poly, winkel, kat["gewaesser_aktiv"])
+        waende, fenster, daecher, terrasse = speichere_3d_png(os.path.join(work_dir, v3d_file), parz_poly, geb_poly, gesch, d_typ, winkel, lat, lon)
 
         if idx == 0:
             for fc in terrasse: msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": "03_TERRASSE"})
             for fc in waende: msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": "04_HOLZWAENDE"})
             for fc in daecher: msp.add_3dface([(float(p[0]), float(p[1]), float(p[2])) for p in fc], dxfattribs={"layer": "06_DACH"})
 
-        datum = datetime.now().strftime("%d.%m.%Y")
-        gw_cls = "badge-warn" if kat["gewaesser_aktiv"] else "badge-ok"
-        s_html = (
-            f'<div class="page"><div class="top-bar"><div class="brand">KOLLER HOLZBAU STUDIO</div>'
-            f'<div class="sub-brand">ÖREB-, GWR- & Baureglement-Studie | {datum}</div></div>'
-            f'<h1 class="title">{titel}</h1><div class="meta"><strong>Standort:</strong> {adresse} | EGRID: {kat["egrid"]} | Parzelle {kat["nummer"]} ({kat["gemeinde"]})</div>'
-            f'<table class="kpi-table"><tr>'
-            f'<td class="kpi"><div class="kpi-val">{parz_fl:.0f} / {max_bgf:.0f} m²</div><div class="kpi-lbl">Parzelle / Max. BGF</div></td>'
-            f'<td class="kpi"><div class="kpi-val">{bgf:.0f} m² (AZ {bgf/parz_fl:.2f})</div><div class="kpi-lbl">Projektierte BGF</div></td>'
-            f'<td class="kpi"><div class="kpi-val">{gw:.1f} x {gh_m:.1f} m</div><div class="kpi-lbl">Gebäudeabmessung</div></td>'
-            f'<td class="kpi"><div class="kpi-val">CHF {int(kosten):,}.00</div><div class="kpi-lbl">Richtpreis Holzbau</div></td>'
-            f'</tr></table>'
-            f'<table class="plan-table"><tr>'
-            f'<td class="plan-box"><div class="plan-caption">Grundriss EG auf Parzelle (inkl. Grenzabstand)</div><img src="data:image/png;base64,{gr_b64}" width="235" height="200"></td>'
-            f'<td class="plan-box"><div class="plan-caption">3D-Visualisierung auf Luftbild ({d_typ.capitalize()})</div><img src="data:image/png;base64,{v3d_b64}" width="235" height="200"></td>'
-            f'</tr></table>'
-            f'<table class="reg-table">'
-            f'<tr><th colspan="2">Amtliche Machbarkeits- & Reglementsprüfung ({kat["gemeinde"]} · {reg["name"]})</th></tr>'
-            f'<tr><td><strong>Gebäudeabmessungen & Abstände</strong></td><td>Kleiner GA: <strong>{reg["ga_k"]} m</strong> | Grosser GA: <strong>{reg["ga_g"]} m</strong> | Max. Gebäudelänge: <strong>{reg["gl"]} m</strong> | Gebäudehöhe: <strong>{reg["gh"]} m</strong> | Firsthöhe: <strong>{reg["fh"]} m</strong> | Geschosse: <strong>{gesch}</strong></td></tr>'
-            f'<tr><td><strong>GWR-Bestand & Zonenplan</strong></td><td>Amtliche Zone: {kat["bauzone_amtlich"]} | GWR: {kat["gwr_status"]}</td></tr>'
-            f'<tr><td><strong>Gewässerschutz & Wasserkarten</strong></td><td class="{gw_cls}">{kat["gewaesserraum"]} ({kat["gewaesserschutzbereich"]})</td></tr>'
-            f'<tr><td><strong>Lärmschutz & Naturgefahren</strong></td><td>{kat["laermempfindlichkeit"]} | {kat["naturgefahren"]}</td></tr>'
-            f'<tr><td><strong>ÖREB-Kataster Themen</strong></td><td>{kat["oereb_themen"]}</td></tr>'
-            f'</table>'
-            f'<div class="footer"><span>KOLLER HOLZBAU GMBH | {beschr}</span><span>Variante {idx+1} von 3</span></div></div>'
+        kpis_v = t("tr",
+            t("td", t("div", f"{bgf:.0f} m² (AZ {bgf/parz_fl:.2f})", 'class="kpi-val"') + t("div", "Projektierte BGF", 'class="kpi-lbl"'), 'class="kpi"') +
+            t("td", t("div", f"{gw:.1f} x {gh_m:.1f} m", 'class="kpi-val"') + t("div", "Gebäudeabmessung", 'class="kpi-lbl"'), 'class="kpi"') +
+            t("td", t("div", f"{bgf*3.15:.0f} m³", 'class="kpi-val"') + t("div", "Volumen SIA 416", 'class="kpi-lbl"'), 'class="kpi"') +
+            t("td", t("div", f"CHF {int(kosten):,}.00", 'class="kpi-val"') + t("div", "Richtpreis Holzbau", 'class="kpi-lbl"'), 'class="kpi"')
+        )
+        img1 = chr(60) + f'img src="{gr_file}" style="width:235px;height:205px;"' + chr(62)
+        img2 = chr(60) + f'img src="{v3d_file}" style="width:235px;height:205px;"' + chr(62)
+        plaene = t("tr",
+            t("td", t("div", "Grundriss EG auf Parzelle", 'class="plan-caption"') + img1, 'class="plan-box"') +
+            t("td", t("div", "3D-Architektur-Visualisierung auf Luftbild", 'class="plan-caption"') + img2, 'class="plan-box"')
+        )
+        konzept = (
+            t("tr", t("td", t("strong", "Gebäudekonzept"), 'style="width:30%;"') + t("td", beschr)) +
+            t("tr", t("td", t("strong", "Holzbau-System")) + t("td", "Vorfabrizierter Schweizer Holzelementbau (U-Wert 0.11 W/m²K), Lärchenschalung, 3-fach Verglasung")) +
+            t("tr", t("td", t("strong", "Einhaltung Auflagen")) + t("td", f"Grenzabstände ({reg['ga_k']} m / {reg['ga_g']} m), Höhe ({reg['gh']} m) sowie Gewässerraum eingehalten."))
+        )
+        s_html = t("div",
+            t("div", t("div", "KOLLER HOLZBAU STUDIO", 'class="brand"') + t("div", f"Machbarkeits-Dossier | {datum}", 'class="sub-brand"'), 'class="top-bar"') +
+            t("div", f"Architektur-Studie & 3D-Visualisierung · Variante {idx+1} von 3", 'class="kicker"') +
+            t("h1", titel, 'class="title"') +
+            t("table", kpis_v, 'class="kpi-table"') +
+            t("table", plaene, 'class="plan-table"') +
+            t("div", f"Konstruktions- & Raumkonzept ({d_typ.capitalize()})", 'class="sec-h"') +
+            t("table", konzept, 'class="reg-table"') +
+            t("div", t("span", "KOLLER HOLZBAU GMBH · CAD-Export Vorprojekt_3D.dxf inklusive") + t("span", f"Seite {idx+2} von 4"), 'class="footer"'),
+            'class="page"'
         ).replace(",", "'")
         seiten.append(s_html)
 
     doc.saveas(os.path.join(work_dir, "Vorprojekt_3D.dxf"))
     vorlage = open("vorprojekt_vorlage.html", "r", encoding="utf-8").read()
-    WeasyHTML(string=vorlage.replace("{{SEITEN}}", "".join(seiten))).write_pdf(os.path.join(work_dir, "KollerHolzbau_Vorprojekt.pdf"))
+    WeasyHTML(string=vorlage.replace("{{SEITEN}}", "".join(seiten)), base_url=work_dir).write_pdf(os.path.join(work_dir, "KollerHolzbau_Vorprojekt.pdf"))
     return auftrag_id

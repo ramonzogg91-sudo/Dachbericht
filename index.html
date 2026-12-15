@@ -47,7 +47,6 @@
 </head>
 <body>
   <div id="map"></div>
-
   <div class="top-bar">
     <div class="brand-box"><div class="brand">KOLLER HOLZBAU <span>STUDIO</span></div></div>
     <div class="search-wrap">
@@ -58,24 +57,20 @@
       <div class="suggestions" id="suggestions"></div>
     </div>
   </div>
-
   <div class="map-toolbar">
     <button class="tool-btn active" id="btn-kataster" onclick="toggleKataster()">Kataster-Ebene</button>
     <button class="tool-btn" id="btn-edit-parz" onclick="toggleParzEdit()">Grenzpunkte anpassen</button>
     <button class="tool-btn" id="btn-draw-roof" style="display:none;" onclick="starteDachZeichnen()">+ Dachfläche zeichnen</button>
     <button class="tool-btn" id="btn-clear-roof" style="display:none;" onclick="loescheDaecher()">Zurücksetzen</button>
   </div>
-
   <aside class="sidebar">
     <div>
       <div class="nav-tabs">
         <button class="tab-btn active" id="tab-vp" onclick="setMode('vp')">Grundstück &amp; Vorprojekt</button>
         <button class="tab-btn" id="tab-dach" onclick="setMode('dach')">Dach- &amp; Solar-CAD</button>
       </div>
-
       <div class="panel-title" id="panel-title">Grundstücks-Potenzialanalyse</div>
       <div class="panel-sub" id="panel-sub">Klicken Sie direkt auf eine Parzelle in der Karte</div>
-
       <div id="view-vp">
         <div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">Grundstücksfläche</div><div class="kpi-val" id="kpi-flaeche">– m²</div></div>
@@ -104,7 +99,6 @@
           </select>
         </div>
       </div>
-
       <div id="view-dach" style="display:none;">
         <div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">Erfasste Flächen</div><div class="kpi-val" id="kpi-dach-anz">0</div></div>
@@ -116,16 +110,13 @@
         </div>
       </div>
     </div>
-
-    <div>
-      <button class="cta-btn" id="main-cta" onclick="projektGenerieren()">Vorprojekt &amp; 3D-DXF erstellen</button>
-    </div>
+    <div><button class="cta-btn" id="main-cta" onclick="projektGenerieren()">Vorprojekt &amp; 3D-DXF erstellen</button></div>
   </aside>
   <script>
     let mode = "vp", curLat = 47.09966, curLon = 9.47380, curAddr = "Wartau, SG";
-    let parzCoords = new Array(), parzArea = 0, parzPoly = null, parzMarkers = new Array();
+    let parzCoords = [], parzArea = 0, parzPoly = null, parzMarkers = [];
     let editParz = false, katasterOn = true;
-    let roofPolys = new Array(), roofFaces = new Array(), activePts = new Array(), tempLine = null, drawingRoof = false;
+    let roofPolys = [], roofFaces = [], activePts = [], tempLine = null, drawingRoof = false;
 
     const wmtsBase = "https://" + "wmts.geo." + "admin.ch/1.0.0/";
     const map = L.map("map", { maxZoom: 21 }).setView([curLat, curLon], 19);
@@ -159,7 +150,7 @@
       if (q.length < 3) { sugBox.style.display = "none"; return; }
       timer = setTimeout(async () => {
         const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
-        const liste = res.results || new Array();
+        const liste = res.results || [];
         sugBox.innerHTML = "";
         liste.forEach(item => {
           const a = item.attrs || {}, lbl = (a.label || "").replace(/<[^>]+>/g, "");
@@ -177,7 +168,7 @@
       if (!q) return;
       const res = await fetch("/api/suche?q=" + encodeURIComponent(q)).then(r => r.json());
       if (res.results && res.results.length) {
-        const first = res.results.at(0), a = first.attrs;
+        const first = res.results[0], a = first.attrs;
         waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""), true);
       }
     }
@@ -187,18 +178,17 @@
       const mLat = 111132.0, mLon = 111320.0 * Math.cos(lat * Math.PI / 180.0);
       let s = 0;
       for (let i = 0; i < pts.length; i++) {
-        const p1 = pts.at(i), p2 = pts.at((i + 1) % pts.length);
-        s += (p1.at(1) * mLon) * (p2.at(0) * mLat) - (p2.at(1) * mLon) * (p1.at(0) * mLat);
+        const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+        s += (p1[1] * mLon) * (p2[0] * mLat) - (p2[1] * mLon) * (p1[0] * mLat);
       }
       return Math.round(Math.abs(s) * 0.5 * 10) / 10;
     }
-
     async function waehleStandort(lat, lon, addr, zentrieren) {
       curLat = lat; curLon = lon;
       if (zentrieren) map.setView([lat, lon], 19);
       document.getElementById("panel-sub").innerText = "Parzelle wird geladen...";
       const d = await fetch(`/api/parzelle?lat=${lat}&lon=${lon}&adresse=${encodeURIComponent(addr || "")}`).then(r => r.json());
-      parzCoords = d.polygon || new Array();
+      parzCoords = d.polygon || [];
       parzArea = d.flaeche || 0;
       let nr = d.nummer || "-", egrid = d.egrid || "-", gem = d.gemeinde || "Wartau", kt = d.kanton || "SG";
       let gefAdr = d.adresse_gefunden || addr || `${gem} (${kt})`;
@@ -207,14 +197,14 @@
         try {
           const geoUrl = "https://" + "api3.geo." + `admin.ch/rest/services/api/MapServer/identify?geometryType=esriGeometryPoint&geometry=${lon},${lat}&sr=4326&layers=all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register&tolerance=12&mapExtent=${lon-0.002},${lat-0.002},${lon+0.002},${lat+0.002}&imageDisplay=600,600,96&returnGeometry=true&geometryFormat=geojson`;
           const gRes = await fetch(geoUrl).then(r => r.json());
-          (gRes.results || new Array()).forEach(item => {
+          (gRes.results || []).forEach(item => {
             const at = item.attributes || {};
             if (at.strname_deinr) gefAdr = `${at.strname_deinr}, ${at.dplz4 || ""} ${at.dplzname || ""}`.trim();
             if (at.ggdename) gem = at.ggdename;
             const gm = item.geometry || {};
-            const ring = gm.type === "Polygon" ? (gm.coordinates || new Array()).at(0) : (gm.type === "MultiPolygon" ? ((gm.coordinates || new Array()).at(0) || new Array()).at(0) : null);
+            const ring = gm.type === "Polygon" ? (gm.coordinates || [])[0] : (gm.type === "MultiPolygon" ? ((gm.coordinates || [])[0] || [])[0] : null);
             if (ring && ring.length >= 4 && parzCoords.length < 3) {
-              parzCoords = ring.map(p => [p.at(1), p.at(0)]);
+              parzCoords = ring.map(p => [p[1], p[0]]);
               parzArea = flaecheAusPolygon(parzCoords, lat);
               if (at.number) nr = String(at.number);
               if (at.egris_egrid) egrid = String(at.egris_egrid);
@@ -235,13 +225,13 @@
 
     function zeichneParzelle() {
       if (parzPoly) map.removeLayer(parzPoly);
-      parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = new Array();
+      parzMarkers.forEach(m => map.removeLayer(m)); parzMarkers = [];
       if (parzCoords.length < 3) return;
       parzPoly = L.polygon(parzCoords, { color: "#EA580C", weight: 2.5, fillColor: "#EA580C", fillOpacity: 0.16 }).addTo(map);
       if (editParz) {
         parzCoords.forEach((pt, idx) => {
           const mk = L.marker(pt, { draggable: true }).addTo(map);
-          mk.on("drag", e => { const p = e.target.getLatLng(); parzCoords.splice(idx, 1, [p.lat, p.lng]); parzPoly.setLatLngs(parzCoords); parzArea = flaecheAusPolygon(parzCoords, curLat); document.getElementById("kpi-flaeche").innerText = parzArea + " m²"; berechnePotenzial(); });
+          mk.on("drag", e => { const p = e.target.getLatLng(); parzCoords[idx] = [p.lat, p.lng]; parzPoly.setLatLngs(parzCoords); parzArea = flaecheAusPolygon(parzCoords, curLat); document.getElementById("kpi-flaeche").innerText = parzArea + " m²"; berechnePotenzial(); });
           parzMarkers.push(mk);
         });
       }
@@ -252,9 +242,9 @@
       const az = { W2: 0.50, W3: 0.65, WG: 0.75, K: 0.70 }[document.getElementById("sel-zone").value] || 0.50;
       document.getElementById("kpi-bgf").innerText = parzArea > 0 ? Math.round(parzArea * az) + " m²" : "– m²";
     }
-    function starteDachZeichnen() { drawingRoof = true; activePts = new Array(); document.getElementById("btn-draw-roof").classList.add("active"); }
+    function starteDachZeichnen() { drawingRoof = true; activePts = []; document.getElementById("btn-draw-roof").classList.add("active"); }
     function loescheDaecher() {
-      roofPolys.forEach(p => map.removeLayer(p)); roofPolys = new Array(); roofFaces = new Array(); activePts = new Array();
+      roofPolys.forEach(p => map.removeLayer(p)); roofPolys = []; roofFaces = []; activePts = [];
       if (tempLine) map.removeLayer(tempLine); document.getElementById("kpi-dach-anz").innerText = "0";
     }
 
@@ -262,10 +252,10 @@
       if (mode === "vp" && !editParz && !drawingRoof) { waehleStandort(e.latlng.lat, e.latlng.lng, "", false); return; }
       if (!drawingRoof) return;
       let lat = e.latlng.lat, lon = e.latlng.lng;
-      roofFaces.forEach(f => f.forEach(pt => { if (map.distance([lat, lon], pt) < 0.85) { lat = pt.at(0); lon = pt.at(1); } }));
-      if (activePts.length >= 3 && map.distance([lat, lon], activePts.at(0)) < 1.1) {
+      roofFaces.forEach(f => f.forEach(pt => { if (map.distance([lat, lon], pt) < 0.85) { lat = pt[0]; lon = pt[1]; } }));
+      if (activePts.length >= 3 && map.distance([lat, lon], activePts[0]) < 1.1) {
         roofPolys.push(L.polygon(activePts, { color: "#09090B", weight: 2, fillColor: "#2563EB", fillOpacity: 0.25 }).addTo(map));
-        roofFaces.push(activePts.slice()); activePts = new Array(); drawingRoof = false;
+        roofFaces.push([...activePts]); activePts = []; drawingRoof = false;
         if (tempLine) map.removeLayer(tempLine); document.getElementById("btn-draw-roof").classList.remove("active");
         document.getElementById("kpi-dach-anz").innerText = roofFaces.length; return;
       }
@@ -286,13 +276,15 @@
           window.location.href = res.checkout_url;
         } else {
           if (!roofFaces.length) { alert("Bitte zuerst eine Dachfläche einzeichnen."); return; }
-const res = await fetch("/api/create-checkout",
-{
-method: "POST", headers: { "Content-Type": "application/json" },
-body: JSON.stringify({ adresse: curAddr, lat: curLat, lon: curLon, flaechen: roofFaces })
-}).then(r => r.json());
-window.location.href = res.checkout_url;
-}
-} finally { btn.disabled = false; setMode(mode); }
-}
-waehleStandort(curLat, curLon, curAddr, true);
+          const res = await fetch("/api/create-checkout", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ adresse: curAddr, lat: curLat, lon: curLon, flaechen: roofFaces })
+          }).then(r => r.json());
+          window.location.href = res.checkout_url;
+        }
+      } finally { btn.disabled = false; setMode(mode); }
+    }
+    waehleStandort(curLat, curLon, curAddr, true);
+  </script>
+</body>
+</html>

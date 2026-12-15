@@ -45,8 +45,7 @@
     .cta-btn { width: 100%; background: #09090B; color: #FFFFFF; border: none; padding: 13px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; margin-top: 8px; }
   </style>
 </head>
-
-  <body>
+<body>
   <div id="map"></div>
   <div class="top-bar">
     <div class="brand-box"><div class="brand">KOLLER HOLZBAU <span>STUDIO</span></div></div>
@@ -113,8 +112,7 @@
     </div>
     <div><button class="cta-btn" id="main-cta" onclick="projektGenerieren()">Vorprojekt &amp; 3D-DXF erstellen</button></div>
   </aside>
-
-      <script>
+  <script>
     let mode = "vp", curLat = 47.09966, curLon = 9.47380, curAddr = "Wartau, SG";
     let parzCoords = [], parzArea = 0, parzPoly = null, parzMarkers = [];
     let editParz = false, katasterOn = true;
@@ -175,8 +173,7 @@
         waehleStandort(a.lat, a.lon, (a.label || q).replace(/<[^>]+>/g, ""), true);
       }
     }
-
-            function flaecheAusPolygon(pts, lat) {
+    function flaecheAusPolygon(pts, lat) {
       if (!pts || pts.length < 3) return 0;
       const mLat = 111132.0, mLon = 111320.0 * Math.cos(lat * Math.PI / 180.0);
       let s = 0;

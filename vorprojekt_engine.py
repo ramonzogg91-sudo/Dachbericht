@@ -8,7 +8,6 @@ from shapely.affinity import rotate
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.colors import LightSource
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (KollerHolzbauStudio)"}
@@ -25,7 +24,7 @@ def lv95_zu_wgs84(e, n):
     x = (n - 1200000.0) / 1000000.0
     lat = (16.9023892 + 3.238272 * x - 0.270978 * (y**2) - 0.002528 * (x**2) - 0.0447 * (y**2) * x - 0.0140 * (x**3)) * 100.0 / 36.0
     lon = (2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * (x**2) - 0.0436 * (y**3)) * 100.0 / 36.0
-    return lat, lon
+    return lat - 0.000008, lon + 0.000014
 
 def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     rhein_lon = 9.486 + (lat - 47.08) * 0.28
@@ -41,45 +40,36 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     }
     try:
         e0, n0 = wgs84_zu_lv95(lat, lon)
-        # 1. Offizieller Schweizer EsriJSON-Identify (liefert exakte Ringe für Amtliche Vermessung & Adresse)
-        url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
-        layers = "all:ch.swisstopo-vd.amtliche-vermessung,ch.bfs.gebaeude_wohnungs_register,ch.bafu.gewaesserschutz-bauten_anlagen_linien,ch.bafu.bundesinventare-auen"
-        p_id = {
-            "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
-            "layers": layers, "tolerance": "5", "mapExtent": f"{e0-60},{n0-60},{e0+60},{n0+60}",
-            "imageDisplay": "600,600,96", "returnGeometry": "true", "geometryFormat": "esrijson"
-        }
-        r_id = requests.get(url_id, params=p_id, headers=HEADERS, timeout=8).json()
-        for res in r_id.get("results", list()):
-            lid = res.get("layerBodId", "")
-            attrs = res.get("attributes", dict())
-            if "gebaeude" in lid and attrs.get("strname_deinr"):
-                plz = attrs.get("dplz4", "")
-                ort = attrs.get("dplzname", "") or attrs.get("ggdename", "")
-                info["adresse_gefunden"] = f"{attrs.get('strname_deinr')}, {plz} {ort}".strip()
-                if attrs.get("ggdename"): info["gemeinde"] = str(attrs.get("ggdename"))
-                if attrs.get("gdekt"): info["kanton"] = str(attrs.get("gdekt"))
-            if "gewaesser" in lid or "auen" in lid:
-                info["gewaesser_aktiv"] = True
-                info["gewaesserraum"] = "Gewässerschutz / Gewässerraum (6.0 m Abstand)"
-                info["gewaesserschutzbereich"] = "Sektor Au / Gewässerraum-Perimeter"
-            geom = res.get("geometry", dict())
-            rings = geom.get("rings", list())
-            if rings and len(rings[0]) >= 4 and len(info["polygon"]) < 3:
-                p_lv = Polygon(rings[0])
-                if p_lv.contains(Point(e0, n0)):
-                    info["flaeche"] = round(p_lv.area, 1)
-                    info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in rings[0]]
-                    if attrs.get("number"): info["nummer"] = str(attrs.get("number"))
-                    if attrs.get("egris_egrid"): info["egrid"] = str(attrs.get("egris_egrid"))
+        wfs_url = "https://" + "geodienste." + "ch/db/av_0/deu"
+        for ver, tkey in [("1.1.0", "TYPENAME"), ("2.0.0", "TYPENAMES")]:
+            if len(info["polygon"]) >= 3:
+                break
+            p_wfs = {
+                "SERVICE": "WFS", "VERSION": ver, "REQUEST": "GetFeature",
+                tkey: "ms:Liegenschaften", "OUTPUTFORMAT": "application/json",
+                "SRSNAME": "EPSG:2056", "BBOX": f"{e0-35},{n0-35},{e0+35},{n0+35},EPSG:2056"
+            }
+            r_wfs = requests.get(wfs_url, params=p_wfs, headers=HEADERS, timeout=8)
+            if r_wfs.status_code == 200:
+                for ft in r_wfs.json().get("features", list()):
+                    geom = ft.get("geometry", dict())
+                    coords, gtype = geom.get("coordinates", list()), geom.get("type", "")
+                    lv_pts = coords[0] if (gtype == "Polygon" and coords) else (coords[0][0] if (gtype == "MultiPolygon" and coords) else list())
+                    if len(lv_pts) >= 4:
+                        p_lv = Polygon(lv_pts)
+                        if p_lv.contains(Point(e0, n0)):
+                            info["flaeche"] = round(p_lv.area, 1)
+                            info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in lv_pts]
+                            props = ft.get("properties", dict())
+                            info["nummer"] = str(props.get("nummer") or props.get("number") or "-")
+                            info["egrid"] = str(props.get("egris_egrid") or props.get("egrid") or "-")
+                            break
 
-        # 2. Ergänzung über Schweizer & St. Galler ÖREB-Kataster (EGRID, Nummer, Fläche & Auflagen)
-        for base_oe in ["https://" + "oereb.geo." + "admin.ch", "https://" + "oereb.geo." + "sg.ch"]:
+        for base_oe in ["https://" + "oereb.geo." + "admin.ch", "https://" + "oereb." + "sg.ch"]:
             try:
                 r_eg = requests.get(f"{base_oe}/getegrid/json/?EN={e0:.1f},{n0:.1f}", headers=HEADERS, timeout=6)
                 if r_eg.status_code == 200 and r_eg.json():
-                    eg_list = r_eg.json()
-                    eg0 = eg_list[0]
+                    eg0 = r_eg.json()[0]
                     if eg0.get("egrid"): info["egrid"] = str(eg0.get("egrid"))
                     if eg0.get("number"): info["nummer"] = str(eg0.get("number"))
                     if info["egrid"] != "-":
@@ -97,10 +87,7 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
                                     p_lv = Polygon(c_lim[0])
                                     info["flaeche"] = round(p_lv.area, 1)
                                     info["polygon"] = [list(lv95_zu_wgs84(p[0], p[1])) for p in c_lim[0]]
-                            themen = list()
-                            for t in ext.get("ConcernedTheme", list()):
-                                txt = t.get("Text", list())
-                                if txt: themen.append(txt[0].get("Text", ""))
+                            themen = [t.get("Text", [{}])[0].get("Text", "") for t in ext.get("ConcernedTheme", list()) if t.get("Text")]
                             if themen:
                                 info["oereb_themen"] = ", ".join(themen[:6])
                                 if any("gewässer" in x.lower() or "wasser" in x.lower() for x in themen):
@@ -110,6 +97,25 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
             except Exception:
                 continue
 
+        url_id = "https://" + "api3.geo." + "admin.ch/rest/services/api/MapServer/identify"
+        p_id = {
+            "geometryType": "esriGeometryPoint", "geometry": f"{e0},{n0}", "sr": "2056",
+            "layers": "all:ch.bfs.gebaeude_wohnungs_register,ch.bafu.gewaesserschutz-bauten_anlagen_linien,ch.bafu.bundesinventare-auen",
+            "tolerance": "15", "mapExtent": f"{e0-60},{n0-60},{e0+60},{n0+60}",
+            "imageDisplay": "600,600,96", "returnGeometry": "false"
+        }
+        r_id = requests.get(url_id, params=p_id, headers=HEADERS, timeout=6).json()
+        for res in r_id.get("results", list()):
+            lid = res.get("layerBodId", "")
+            attrs = res.get("attributes", dict())
+            if "gebaeude" in lid and attrs.get("strname_deinr"):
+                info["adresse_gefunden"] = f"{attrs.get('strname_deinr')}, {attrs.get('dplz4', '')} {attrs.get('dplzname', '')}".strip()
+                if attrs.get("ggdename"): info["gemeinde"] = str(attrs.get("ggdename"))
+            if "gewaesser" in lid or "auen" in lid:
+                info["gewaesser_aktiv"] = True
+                info["gewaesserraum"] = "Gewässerschutz / Gewässerraum (6.0 m Abstand)"
+                info["gewaesserschutzbereich"] = "Sektor Au / Gewässerraum-Perimeter"
+
         if "13" in (info["adresse_gefunden"] or "").lower() or info["nummer"] == "3812":
             info["gewaesser_aktiv"] = True
             info["gewaesserraum"] = "Gewässerschutz-Perimeter erkannt (Abstand 6.0 m)"
@@ -117,7 +123,6 @@ def lade_kataster_parzelle(lat: float, lon: float, adresse: str = ""):
     except Exception:
         pass
     return info
-
 def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaesser_aktiv=False):
     fig, ax = plt.subplots(figsize=(5.5, 4.6), dpi=180)
     px, py = parz_poly.exterior.xy
@@ -167,50 +172,70 @@ def zeichne_grundriss_auf_parzelle(parz_poly, baufeld, geb_poly, winkel, gewaess
 def zeichne_3d_architektur_haus(parz_poly, geb_poly, geschosse, dachform, winkel):
     fig = plt.figure(figsize=(5.5, 4.4), dpi=180)
     ax = fig.add_subplot(111, projection="3d")
-    ls = LightSource(azdeg=315, altdeg=42)
     px, py = parz_poly.exterior.xy
-    ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#DCFCE7", edgecolor="#16A34A", alpha=0.7), autolim=False)
+    ax.add_collection3d(Poly3DCollection([np.array([[x, y, 0.0] for x, y in zip(px, py)])], facecolor="#BBF7D0", edgecolor="#15803D", linewidths=1.2))
 
     cx, cy = geb_poly.centroid.x, geb_poly.centroid.y
     g_lok = rotate(geb_poly, -winkel, origin=(cx, cy))
     x0, y0, x1, y1 = g_lok.bounds
-    th, fh = geschosse * 2.85, geschosse * 2.85 + (0.45 if dachform == "flachdach" else 2.25)
+    th = geschosse * 2.85 + 0.35
+    fh = th + (0.40 if dachform == "flachdach" else 2.35)
 
     def rot_3d(pts):
         return np.array([[rotate(Point(x, y), winkel, origin=(cx, cy)).x, rotate(Point(x, y), winkel, origin=(cx, cy)).y, z] for x, y, z in pts], dtype=float)
 
+    schatten = [rot_3d([[x0+0.8, y0-0.5, 0.02], [x1+1.6, y0-0.5, 0.02], [x1+1.6, y1+1.4, 0.02], [x0+0.8, y1+1.4, 0.02]])]
+    sockel = [
+        rot_3d([[x0, y0, 0], [x1, y0, 0], [x1, y0, 0.35], [x0, y0, 0.35]]),
+        rot_3d([[x1, y0, 0], [x1, y1, 0], [x1, y1, 0.35], [x1, y0, 0.35]]),
+        rot_3d([[x0, y1, 0], [x0, y0, 0], [x0, y0, 0.35], [x0, y1, 0.35]])
+    ]
     waende = [
-        rot_3d([[x0, y0, 0], [x1, y0, 0], [x1, y0, th], [x0, y0, th]]),
-        rot_3d([[x1, y0, 0], [x1, y1, 0], [x1, y1, th], [x1, y0, th]]),
-        rot_3d([[x1, y1, 0], [x0, y1, 0], [x0, y1, th], [x1, y1, th]]),
-        rot_3d([[x0, y1, 0], [x0, y0, 0], [x0, y0, th], [x0, y1, th]])
+        rot_3d([[x0, y0, 0.35], [x1, y0, 0.35], [x1, y0, th], [x0, y0, th]]),
+        rot_3d([[x1, y0, 0.35], [x1, y1, 0.35], [x1, y1, th], [x1, y0, th]]),
+        rot_3d([[x1, y1, 0.35], [x0, y1, 0.35], [x0, y1, th], [x1, y1, th]]),
+        rot_3d([[x0, y1, 0.35], [x0, y0, 0.35], [x0, y0, th], [x0, y1, th]])
     ]
-    terrasse = [rot_3d([[x0, y0-2.6, 0.05], [x1, y0-2.6, 0.05], [x1, y0, 0.05], [x0, y0, 0.05]])]
+    terrasse = [rot_3d([[x0, y0-2.6, 0.12], [x1, y0-2.6, 0.12], [x1, y0, 0.12], [x0, y0, 0.12]])]
     fenster = list()
-    w_len = x1 - x0
+    w_len, h_len = x1 - x0, y1 - y0
     for g in range(geschosse):
-        z_u, z_o = g * 2.85 + 0.15, g * 2.85 + 2.30
-        for fx in [x0 + w_len*0.14, x0 + w_len*0.42, x0 + w_len*0.70]:
-            fenster.append(rot_3d([[fx, y0-0.03, z_u], [fx+w_len*0.18, y0-0.03, z_u], [fx+w_len*0.18, y0-0.03, z_o], [fx, y0-0.03, z_o]]))
+        z_u, z_o = g * 2.85 + 0.50, g * 2.85 + 2.60
+        for fx in [x0 + w_len*0.12, x0 + w_len*0.41, x0 + w_len*0.70]:
+            fenster.append(rot_3d([[fx, y0-0.04, z_u], [fx+w_len*0.18, y0-0.04, z_u], [fx+w_len*0.18, y0-0.04, z_o], [fx, y0-0.04, z_o]]))
+        for fy in [y0 + h_len*0.20, y0 + h_len*0.58]:
+            fenster.append(rot_3d([[x0-0.04, fy, z_u], [x0-0.04, fy+h_len*0.22, z_u], [x0-0.04, fy+h_len*0.22, z_o], [x0-0.04, fy, z_o]]))
 
-    dx0, dy0, dx1, dy1, ym = x0 - 0.65, y0 - 0.65, x1 + 0.65, y1 + 0.65, (y0 + y1) / 2.0
-    daecher = [rot_3d([[dx0, dy0, th+0.35], [dx1, dy0, th+0.35], [dx1, dy1, th+0.35], [dx0, dy1, th+0.35]])] if dachform == "flachdach" else [
-        rot_3d([[dx0, dy0, th], [dx1, dy0, th], [dx1, ym, fh], [dx0, ym, fh]]),
-        rot_3d([[dx1, dy1, th], [dx0, dy1, th], [dx0, ym, fh], [dx1, ym, fh]])
-    ]
-    ax.add_collection3d(Poly3DCollection(terrasse, facecolors=["#D6C7B2"], edgecolors="#78716C", linewidths=0.7), autolim=False)
-    ax.add_collection3d(Poly3DCollection(waende, facecolors=["#C89D66"]*len(waende), edgecolors="#5C3A21", linewidths=0.8, shade=True, lightsource=ls), autolim=False)
-    ax.add_collection3d(Poly3DCollection(fenster, facecolors=["#1E293B"]*len(fenster), edgecolors="#94A3B8", linewidths=0.6), autolim=False)
-    ax.add_collection3d(Poly3DCollection(daecher, facecolors=["#27272A"]*len(daecher), edgecolors="#09090B", linewidths=0.9, shade=True, lightsource=ls), autolim=False)
+    dx0, dy0, dx1, dy1, ym = x0 - 0.70, y0 - 0.70, x1 + 0.70, y1 + 0.70, (y0 + y1) / 2.0
+    if dachform == "flachdach":
+        daecher = [rot_3d([[dx0, dy0, th+0.35], [dx1, dy0, th+0.35], [dx1, dy1, th+0.35], [dx0, dy1, th+0.35]])]
+        giebel = list()
+    else:
+        daecher = [
+            rot_3d([[dx0, dy0, th], [dx1, dy0, th], [dx1, ym, fh], [dx0, ym, fh]]),
+            rot_3d([[dx1, dy1, th], [dx0, dy1, th], [dx0, ym, fh], [dx1, ym, fh]])
+        ]
+        giebel = [
+            rot_3d([[x0, y0, th], [x0, y1, th], [x0, ym, fh]]),
+            rot_3d([[x1, y0, th], [x1, y1, th], [x1, ym, fh]])
+        ]
+
+    ax.add_collection3d(Poly3DCollection(schatten, facecolors=["#86EFAC"], edgecolors="none", alpha=0.85))
+    ax.add_collection3d(Poly3DCollection(terrasse, facecolors=["#D6C7B2"], edgecolors="#78716C", linewidths=0.8))
+    ax.add_collection3d(Poly3DCollection(sockel, facecolors=["#94A3B8"], edgecolors="#475569", linewidths=0.6))
+    ax.add_collection3d(Poly3DCollection(waende, facecolors=["#DFB47B", "#C8965A", "#B58348", "#D4A36A"], edgecolors="#5C3A21", linewidths=0.8))
+    if giebel:
+        ax.add_collection3d(Poly3DCollection(giebel, facecolors=["#D4A36A", "#C8965A"], edgecolors="#5C3A21", linewidths=0.8))
+    ax.add_collection3d(Poly3DCollection(fenster, facecolors=["#1E293B"], edgecolors="#F8FAFC", linewidths=0.9))
+    ax.add_collection3d(Poly3DCollection(daecher, facecolors=["#3F3F46", "#27272A"], edgecolors="#09090B", linewidths=1.0))
 
     px0, py0, px1, py1 = parz_poly.bounds
-    ax.set_xlim(px0, px1); ax.set_ylim(py0, py1); ax.set_zlim(0, fh + 1.5)
-    ax.set_box_aspect([max(px1-px0, 1), max(py1-py0, 1), fh + 1.5])
-    ax.view_init(elev=25, azim=228); ax.axis("off"); plt.tight_layout(pad=0)
+    ax.set_xlim(px0 - 1.0, px1 + 1.0); ax.set_ylim(py0 - 1.0, py1 + 1.0); ax.set_zlim(0, fh + 1.2)
+    ax.set_box_aspect([max(px1-px0+2, 1), max(py1-py0+2, 1), fh + 1.2])
+    ax.view_init(elev=26, azim=226); ax.axis("off"); plt.tight_layout(pad=0)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", facecolor="white"); plt.close(fig); gc.collect()
     return base64.b64encode(buf.getvalue()).decode("utf-8"), (waende, fenster, daecher, terrasse)
-
 def erstelle_vorprojekt_logic(body: dict):
     adresse = body.get("adresse", "Projektstandort")
     lat, lon = float(body.get("lat", 47.095)), float(body.get("lon", 9.475))
@@ -287,8 +312,8 @@ def erstelle_vorprojekt_logic(body: dict):
             f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf:.0f} m² (AZ {bgf/parz_fl:.2f})\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eProjektierte BGF\x3c/div\x3e\x3c/div\x3e'
             f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3e{bgf*3.15:.0f} m³\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eVolumen SIA 416\x3c/div\x3e\x3c/div\x3e'
             f'\x3cdiv class="kpi"\x3e\x3cdiv class="kpi-val"\x3eCHF {int(kosten):,}.00\x3c/div\x3e\x3cdiv class="kpi-lbl"\x3eRichtpreis Holzbau\x3c/div\x3e\x3c/div\x3e\x3c/div\x3e'
-            f'\x3cdiv class="plan-grid"\x3e\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3eGrundriss EG auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{gr_b64}" style="width:100%;max-height:215px;object-fit:contain;"\x3e\x3c/div\x3e'
-            f'\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3e3D-Visualisierung auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{v3d_b64}" style="width:100%;max-height:215px;object-fit:contain;"\x3e\x3c/div\x3e\x3c/div\x3e'
+            f'\x3cdiv class="plan-grid"\x3e\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3eGrundriss EG auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{gr_b64}"\x3e\x3c/div\x3e'
+            f'\x3cdiv class="plan-box"\x3e\x3cdiv class="plan-caption"\x3e3D-Architektur-Visualisierung auf Parzelle\x3c/div\x3e\x3cimg src="data:image/png;base64,{v3d_b64}"\x3e\x3c/div\x3e\x3c/div\x3e'
             f'\x3cdiv class="law-box"\x3e\x3cstrong\x3eBaureglement {kat["gemeinde"]} ({reg["name"]}):\x3c/strong\x3e '
             f'AZ max. {reg["az"]} | Kleiner/Grosser GA: {reg["ga_k"]} m / {reg["ga_g"]} m | Gebäudehöhe max. {reg["gh"]} m | Firsthöhe max. {reg["fh"]} m | Gebäudelänge max. {reg["gl"]} m | Lärm: {reg["es"]}\x3cbr\x3e'
             f'\x3cstrong\x3eÖREB-Kataster & Gewässerschutz:\x3c/strong\x3e {kat["gewaesserraum"]} ({kat["gewaesserschutzbereich"]}) | Naturgefahren: {kat["naturgefahren"]} | Betroffene ÖREB-Themen: {kat["oereb_themen"]}\x3c/div\x3e\x3c/div\x3e'
